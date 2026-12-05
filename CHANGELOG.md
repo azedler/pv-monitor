@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.11.6 (05.12.2026)
+
+Roof card improvements (Doc 145). Nothing else changes.
+
+- Modules that produce 0 W are grey like modules without a value (at night the
+  hut had a pale colour).
+- The total is marked as DC ("PV-Anlage · jetzt · DC", with an explanation on
+  hover): it adds the strings before the inverter, so it is a few percent above
+  the AC feed-in power shown elsewhere.
+- The total never wraps; in a narrow column the button "PV Monitor öffnen"
+  moves below it.
+- Two bars under the total: **PV** = DC power of the strings against the
+  installed power of the layout (e.g. 25,36 kWp), and **Batterie** = charge in %
+  from the new optional option `battery_entity:` (without it, only the PV bar).
+  A missing value shows "–" and an empty bar.
+- Card configuration: `type: custom:pv-monitor-roof-card`, optional
+  `entity:` (layout sensor) and `battery_entity:` (battery charge in %).
+
 ## 0.11.5 (24.11.2026)
 
 Payback per build target (Doc 142 §12.8). The whole-plant figures are

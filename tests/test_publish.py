@@ -59,6 +59,16 @@ def files_under(root):
     return {str(p.relative_to(root)): p.read_bytes() for p in root.rglob("*") if p.is_file()}
 
 
+def test_card_source():
+    """Doc 145: 0 W has no colour, the total is DC and never wraps, the battery bar is optional."""
+    js = publish.CARD_SOURCE.read_text(encoding="utf-8")
+    assert "s.spec == null || s.spec <= 0 ? t.none" in js
+    assert "jetzt · DC" in js and ".total { white-space: nowrap; }" in js
+    assert 'battery_entity: ""' in js  # named in the stub config
+    assert "hass.states[battery]?.state" in js  # its state redraws the card
+    assert "kwp * 1000" in js  # PV bar: DC power against installed kWp
+
+
 def test_schema():
     state, attrs = publish.anlage(LAYOUT)
     assert re.fullmatch(r"[0-9a-f]{10}", state)

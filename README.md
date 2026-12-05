@@ -16,7 +16,8 @@ from the sidebar. The data lives in the add-on's `/data` folder and is part of
 its backup.
 
 The add-on also provides a roof card for dashboards: add a card of type
-`custom:pv-monitor-roof-card`. It is installed by the add-on itself (files in
+`custom:pv-monitor-roof-card` (optional `battery_entity:` with a battery charge
+sensor in % adds a charge bar next to the PV bar). It is installed by the add-on itself (files in
 `/config/www/pv-monitor/`, one Lovelace resource) and draws the layout from the
 state `sensor.pv_monitor_anlage`. Removal is described in `CHANGELOG.md` 0.11.0.
 

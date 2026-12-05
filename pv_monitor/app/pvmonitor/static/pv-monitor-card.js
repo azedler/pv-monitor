@@ -4,7 +4,8 @@
 // keeps up to date; the live values come straight from Home Assistant, so the
 // card keeps showing power while the add-on is stopped. No library, no
 // outside requests. Configuration: `type: custom:pv-monitor-roof-card`,
-// optionally `entity:` for another layout sensor.
+// optionally `entity:` for another layout sensor and `battery_entity:` for a
+// battery charge sensor in % (then a charge bar is shown next to the PV bar).
 
 // the add-on registers this file with ?v=<add-on version>; no second copy of the number
 const CARD_VERSION = new URL(import.meta.url).searchParams.get("v") || "dev";
@@ -21,8 +22,8 @@ const POWER = { W: 1, kW: 1000, MW: 1e6 };
 })();
 
 const THEMES = {
-  dark: { text: "#EEF1F7", muted: "#9AA6C2", accent: "#F5B342", roof: "#1B2440", ridge: "#3A4870", cell: "#0B1020", pill: "#0B1020", lo: [52, 46, 40], hi: [245, 179, 66], none: "#2A3350" },
-  light: { text: "#141A2E", muted: "#5A6683", accent: "#9A6200", roof: "#E6E9F1", ridge: "#B9C2D6", cell: "#FFFFFF", pill: "#FFFFFF", lo: [232, 226, 214], hi: [242, 169, 59], none: "#D5DAE5" },
+  dark: { text: "#EEF1F7", muted: "#9AA6C2", accent: "#F5B342", roof: "#1B2440", ridge: "#3A4870", cell: "#0B1020", pill: "#0B1020", lo: [52, 46, 40], hi: [245, 179, 66], none: "#2A3350", store: "#4CC38A", track: "#1E2A4A" },
+  light: { text: "#141A2E", muted: "#5A6683", accent: "#9A6200", roof: "#E6E9F1", ridge: "#B9C2D6", cell: "#FFFFFF", pill: "#FFFFFF", lo: [232, 226, 214], hi: [242, 169, 59], none: "#D5DAE5", store: "#2FB277", track: "#E6E9F1" },
 };
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -37,7 +38,8 @@ class PvMonitorRoofCard extends HTMLElement {
   }
 
   static getStubConfig() {
-    return { entity: "sensor.pv_monitor_anlage" };
+    // battery_entity is optional: a battery charge sensor in %, shown as a bar
+    return { entity: "sensor.pv_monitor_anlage", battery_entity: "" };
   }
 
   getCardSize() {
@@ -49,7 +51,8 @@ class PvMonitorRoofCard extends HTMLElement {
     const layout = hass.states[this._config.entity];
     const strings = layout?.attributes?.strings || [];
     // redraw only when something on the card changes
-    const key = JSON.stringify([layout?.state, layout?.attributes?.panel, hass.themes?.darkMode, strings.map((s) => hass.states[s.power_entity]?.state)]);
+    const battery = this._config.battery_entity;
+    const key = JSON.stringify([layout?.state, layout?.attributes?.panel, hass.themes?.darkMode, strings.map((s) => hass.states[s.power_entity]?.state), battery || null, battery ? hass.states[battery]?.state : null]);
     if (key === this._key) return;
     this._key = key;
     this._render(layout);
@@ -61,6 +64,20 @@ class PvMonitorRoofCard extends HTMLElement {
     const v = Number.parseFloat(st.state);
     if (!Number.isFinite(v)) return null;
     return v * (POWER[st.attributes?.unit_of_measurement] ?? 1);
+  }
+
+  _percent(entityId) {
+    const st = entityId && this._hass.states[entityId];
+    const v = st ? Number.parseFloat(st.state) : Number.NaN;
+    return Number.isFinite(v) ? Math.max(0, Math.min(100, v)) : null;
+  }
+
+  _bar(label, pct, sub, color, t) {
+    const width = pct == null ? 0 : pct;
+    const value = pct == null ? "–" : `${Math.round(pct).toLocaleString("de-DE")} %`;
+    return `<div class="bar"><div class="bar-head"><span class="k">${esc(label)}</span><span class="num bar-v">${value}</span></div>
+      <div class="track" role="meter" aria-label="${esc(label)}" aria-valuemin="0" aria-valuemax="100"${pct == null ? "" : ` aria-valuenow="${Math.round(pct)}"`}><i style="width:${width.toFixed(1)}%;background:${color}"></i></div>
+      <span class="bar-sub">${esc(sub)}</span></div>`;
   }
 
   _render(layout) {
@@ -78,8 +95,16 @@ class PvMonitorRoofCard extends HTMLElement {
     });
     const known = strings.filter((s) => s.w != null);
     const total = known.length ? known.reduce((n, s) => n + s.w, 0) : null;
+    // PV bar: DC power of the strings against the installed power of the layout (DC to DC)
+    const kwp = strings.reduce((n, s) => n + (s.kwp || 0), 0);
+    const pvPct = total != null && kwp > 0 ? Math.max(0, Math.min(100, total / (kwp * 1000) * 100)) : null;
+    const kwpText = `der ${kwp.toLocaleString("de-DE", { maximumFractionDigits: 2 })} kWp`;
+    const batteryEntity = this._config.battery_entity;
+    const bars = (batteryEntity ? this._bar("Batterie", this._percent(batteryEntity), "Ladestand", t.store, t) : "")
+      + this._bar("PV", pvPct, kwpText, t.accent, t);
     const top = niceTop(Math.max(1, ...strings.map((s) => s.spec || 0)));
-    const fill = (s) => (s.spec == null ? t.none : mix(t.lo, t.hi, 0.2 + 0.8 * Math.min(1, s.spec / top)));
+    // no value and 0 W look the same: a module that produces nothing has no colour
+    const fill = (s) => (s.spec == null || s.spec <= 0 ? t.none : mix(t.lo, t.hi, 0.2 + 0.8 * Math.min(1, s.spec / top)));
 
     // areas side by side on one base line, as in the add-on's "Anlage" page
     const gap = 26, W = 516;
@@ -123,8 +148,9 @@ class PvMonitorRoofCard extends HTMLElement {
     const aria = `Dach von oben: ${strings.map((s) => `${s.name} ${fmt(s.w)}`).join(", ")}`;
     const panel = a.panel;
     this.shadowRoot.innerHTML = `${this._style(t)}<ha-card><div class="wrap">
-      <div class="head"><div><span class="k">PV-Anlage · jetzt</span><span class="total num">${fmt(total)}</span></div>
+      <div class="head"><div class="sum"><span class="k" title="Summe der Strings vor dem Wechselrichter (Gleichstrom). Die Einspeiseleistung (AC) liegt um den Wechselrichterverlust niedriger.">PV-Anlage · jetzt · DC</span><span class="total num">${fmt(total)}</span></div>
         ${panel ? `<button type="button" class="open">PV Monitor öffnen</button>` : ""}</div>
+      <div class="bars${batteryEntity ? "" : " one"}">${bars}</div>
       <svg viewBox="0 0 ${W} ${H.toFixed(0)}" role="img" aria-label="${esc(aria)}">${svg}</svg>
       <div class="foot"><span class="scale"><span>0</span><i style="background:linear-gradient(90deg, ${mix(t.lo, t.hi, 0.2)}, ${mix(t.lo, t.hi, 1)})"></i><span>${top.toLocaleString("de-DE")} W/kWp</span></span>
         <span>Farbe je String nach Leistung pro kWp</span></div></div></ha-card>`;
@@ -138,18 +164,28 @@ class PvMonitorRoofCard extends HTMLElement {
   _style(t) {
     return `<style>
       .wrap { padding: 20px; display: flex; flex-direction: column; gap: 12px; color: ${t.text}; font-family: var(--paper-font-body1_-_font-family, Inter, system-ui, sans-serif); }
-      .head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
+      .head { display: flex; justify-content: space-between; align-items: flex-end; gap: 8px 12px; flex-wrap: wrap; }
       .head > div { display: flex; flex-direction: column; gap: 2px; }
+      .sum { flex: 1 0 auto; }
+      .total { white-space: nowrap; }
       .k { font-size: 14px; font-weight: 500; color: ${t.muted}; }
       .num { font-family: "PVM Space Grotesk", var(--paper-font-body1_-_font-family, sans-serif); font-variant-numeric: tabular-nums; }
       .total { font-size: 44px; font-weight: 700; line-height: 1; color: ${t.accent}; }
-      .open { min-height: 44px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--divider-color, ${t.ridge}); background: none; color: ${t.text}; font-family: inherit; font-size: 14px; font-weight: 500; cursor: pointer; }
+      .open { flex: 0 1 auto; min-height: 44px; padding: 0 14px; white-space: nowrap; border-radius: 12px; border: 1px solid var(--divider-color, ${t.ridge}); background: none; color: ${t.text}; font-family: inherit; font-size: 14px; font-weight: 500; cursor: pointer; }
       svg { width: 100%; height: auto; display: block; }
       svg text { font-family: var(--paper-font-body1_-_font-family, Inter, system-ui, sans-serif); }
       .foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 12px; color: ${t.muted}; }
       .scale { display: flex; align-items: center; gap: 8px; }
       .scale i { width: 140px; height: 8px; border-radius: 999px; display: inline-block; }
       .hint { margin: 0; color: ${t.muted}; }
+      .bars { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+      .bars.one { grid-template-columns: 1fr; }
+      .bar { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+      .bar-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; white-space: nowrap; }
+      .bar-v { font-size: 20px; font-weight: 700; color: ${t.text}; white-space: nowrap; }
+      .track { height: 10px; border-radius: 999px; background: ${t.track}; overflow: hidden; }
+      .track i { display: block; height: 100%; border-radius: 999px; }
+      .bar-sub { font-size: 12px; color: ${t.muted}; }
     </style>`;
   }
 }
