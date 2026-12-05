@@ -70,6 +70,9 @@ def test_card_source():
     # B1: the empty track is a faint tint of the bar colour, the fill the bar colour itself
     assert "color-mix(in srgb, var(--bar) 14%, transparent)" in js and "background: var(--bar)" in js
     assert "t.track" not in js
+    # B2: the roof is drawn at the card's real width (1 unit = 1 px), roof text at least 11 px
+    assert "new ResizeObserver" in js and "(this._width || 556) - 40" in js
+    assert "Math.max(11, Math.min(17, W / 30))" in js
 
 
 def test_schema():

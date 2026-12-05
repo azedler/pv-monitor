@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.11.8 (05.12.2026)
+
+- Roof card text (Doc 145 B2): the roof is now drawn at the card's real width
+  (one drawing unit = one screen pixel) instead of a fixed 516-unit drawing
+  scaled down. In a 320 px card the roof text was only about 6 px high and
+  looked blurred; it is now at least 11 px and grows with the card up to 17 px
+  (values in the plaques 15-23 px, bolder than their labels). The hut's line
+  stays inside the drawing at the right edge.
+- Contains 0.11.7 (faint bar track).
+
 ## 0.11.7 (05.12.2026)
 
 - Roof card bars (Doc 145 B1): the empty track is now a faint, see-through tint

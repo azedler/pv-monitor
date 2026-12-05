@@ -46,13 +46,32 @@ class PvMonitorRoofCard extends HTMLElement {
     return 6;
   }
 
+  // The roof is drawn in pixels of the real card width, so its text stays
+  // readable in a narrow column (Doc 145 B2); a new width redraws the card.
+  connectedCallback() {
+    if (this._resize || typeof ResizeObserver === "undefined") return;
+    this._resize = new ResizeObserver(([entry]) => {
+      const width = Math.round(entry.contentRect.width / 10) * 10;
+      if (width && width !== this._width) {
+        this._width = width;
+        if (this._hass) { this._key = null; this.hass = this._hass; }
+      }
+    });
+    this._resize.observe(this);
+  }
+
+  disconnectedCallback() {
+    if (this._resize) this._resize.disconnect();
+    this._resize = null;
+  }
+
   set hass(hass) {
     this._hass = hass;
     const layout = hass.states[this._config.entity];
     const strings = layout?.attributes?.strings || [];
     // redraw only when something on the card changes
     const battery = this._config.battery_entity;
-    const key = JSON.stringify([layout?.state, layout?.attributes?.panel, hass.themes?.darkMode, strings.map((s) => hass.states[s.power_entity]?.state), battery || null, battery ? hass.states[battery]?.state : null]);
+    const key = JSON.stringify([this._width || 0, layout?.state, layout?.attributes?.panel, hass.themes?.darkMode, strings.map((s) => hass.states[s.power_entity]?.state), battery || null, battery ? hass.states[battery]?.state : null]);
     if (key === this._key) return;
     this._key = key;
     this._render(layout);
@@ -107,18 +126,22 @@ class PvMonitorRoofCard extends HTMLElement {
     const fill = (s) => (s.spec == null || s.spec <= 0 ? t.none : mix(t.lo, t.hi, 0.2 + 0.8 * Math.min(1, s.spec / top)));
 
     // areas side by side on one base line, as in the add-on's "Anlage" page
-    const gap = 26, W = 516;
+    // drawing width = content width of the card (padding 20 px on each side)
+    const W = Math.max(280, Math.min(560, (this._width || 556) - 40));
+    // roof text: at least 11 px, growing with the card up to about 1,4 times the former size
+    const f = Math.max(11, Math.min(17, W / 30));
+    const gap = Math.round(W / 20);
     const cols = a.areas.reduce((n, ar) => n + ar.cols, 0);
     const maxRows = Math.max(...a.areas.map((ar) => ar.rows));
     const c = Math.max(8, Math.min(34, (W - 8 - gap * (a.areas.length - 1)) / cols, 280 / maxRows));
     let x = (W - (cols * c + gap * (a.areas.length - 1))) / 2;
-    const y0 = 22, H = y0 + maxRows * c + 34;
+    const y0 = Math.round(f * 1.9), H = y0 + maxRows * c + Math.round(f * 2.6);
     let svg = "";
     const labels = [];
     for (const ar of a.areas) {
       const w = ar.cols * c, top_ = y0 + (maxRows - ar.rows) * c;
       svg += `<rect x="${(x - 5).toFixed(1)}" y="${(top_ - 5).toFixed(1)}" width="${(w + 10).toFixed(1)}" height="${(ar.rows * c + 10).toFixed(1)}" rx="8" fill="${t.roof}"></rect>`;
-      svg += `<text x="${(x + w / 2).toFixed(1)}" y="${(top_ - 10).toFixed(1)}" fill="${t.muted}" font-size="12" text-anchor="middle">${esc(ar.name)}${ar.azimuth != null ? ` · ${Math.round(ar.azimuth)}°` : ""}</text>`;
+      svg += `<text x="${(x + w / 2).toFixed(1)}" y="${(top_ - f * 0.7).toFixed(1)}" fill="${t.muted}" font-size="${f.toFixed(1)}" text-anchor="middle">${esc(ar.name)}${ar.azimuth != null ? ` · ${Math.round(ar.azimuth)}°` : ""}</text>`;
       const centers = {};
       [...ar.cells].forEach((code, i) => {
         if (code === ".") return;
@@ -135,15 +158,20 @@ class PvMonitorRoofCard extends HTMLElement {
         else small.push(`${m.s.name} ${fmt(m.s.w)}`);
       }
       // strings of a few modules get their value below the area instead of a plaque
-      if (small.length) svg += `<text x="${(x + w / 2).toFixed(1)}" y="${(top_ + ar.rows * c + 22).toFixed(1)}" fill="${t.text}" font-size="12" font-weight="600" text-anchor="middle" class="num">${esc(small.join(" · "))}</text>`;
+      // the line stays inside the drawing even when the area sits at its right edge
+      const smallText = small.join(" · ");
+      const half = smallText.length * f * 0.3;
+      const sx = Math.max(half + 2, Math.min(W - half - 2, x + w / 2));
+      if (small.length) svg += `<text x="${sx.toFixed(1)}" y="${(top_ + ar.rows * c + f * 1.8).toFixed(1)}" fill="${t.text}" font-size="${f.toFixed(1)}" font-weight="600" text-anchor="middle" class="num">${esc(smallText)}</text>`;
       x += w + gap;
     }
     // value plaques on top of the modules, one per string
     for (const l of labels) {
-      const pw = 112;
-      svg += `<rect x="${(l.x - pw / 2).toFixed(1)}" y="${(l.y - 22).toFixed(1)}" width="${pw}" height="44" rx="12" fill="${t.pill}" fill-opacity="0.94"></rect>`;
-      svg += `<text x="${l.x.toFixed(1)}" y="${(l.y + 1).toFixed(1)}" fill="${t.text}" font-size="17" font-weight="700" text-anchor="middle" class="num">${fmt(l.s.w)}</text>`;
-      svg += `<text x="${l.x.toFixed(1)}" y="${(l.y + 16).toFixed(1)}" fill="${t.muted}" font-size="11" text-anchor="middle">${esc(l.sub)}</text>`;
+      // value bolder and larger than its label; the plaque covers only part of the modules
+      const pw = Math.round(f * 7.4), ph = Math.round(f * 3.5);
+      svg += `<rect x="${(l.x - pw / 2).toFixed(1)}" y="${(l.y - ph / 2).toFixed(1)}" width="${pw}" height="${ph}" rx="${Math.round(f * 0.8)}" fill="${t.pill}" fill-opacity="0.94"></rect>`;
+      svg += `<text x="${l.x.toFixed(1)}" y="${(l.y - f * 0.22).toFixed(1)}" fill="${t.text}" font-size="${(f * 1.35).toFixed(1)}" font-weight="700" text-anchor="middle" class="num">${fmt(l.s.w)}</text>`;
+      svg += `<text x="${l.x.toFixed(1)}" y="${(l.y + f * 0.98).toFixed(1)}" fill="${t.muted}" font-size="${f.toFixed(1)}" text-anchor="middle">${esc(l.sub)}</text>`;
     }
     const aria = `Dach von oben: ${strings.map((s) => `${s.name} ${fmt(s.w)}`).join(", ")}`;
     const panel = a.panel;
@@ -173,7 +201,7 @@ class PvMonitorRoofCard extends HTMLElement {
       .total { font-size: 44px; font-weight: 700; line-height: 1; color: ${t.accent}; }
       .open { flex: 0 1 auto; min-height: 44px; padding: 0 14px; white-space: nowrap; border-radius: 12px; border: 1px solid var(--divider-color, ${t.ridge}); background: none; color: ${t.text}; font-family: inherit; font-size: 14px; font-weight: 500; cursor: pointer; }
       svg { width: 100%; height: auto; display: block; }
-      svg text { font-family: var(--paper-font-body1_-_font-family, Inter, system-ui, sans-serif); }
+      svg text { font-family: var(--paper-font-body1_-_font-family, Inter, system-ui, sans-serif); text-rendering: geometricPrecision; }
       .foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 12px; color: ${t.muted}; }
       .scale { display: flex; align-items: center; gap: 8px; }
       .scale i { width: 140px; height: 8px; border-radius: 999px; display: inline-block; }
