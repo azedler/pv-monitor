@@ -67,6 +67,9 @@ def test_card_source():
     assert 'battery_entity: ""' in js  # named in the stub config
     assert "hass.states[battery]?.state" in js  # its state redraws the card
     assert "kwp * 1000" in js  # PV bar: DC power against installed kWp
+    # B1: the empty track is a faint tint of the bar colour, the fill the bar colour itself
+    assert "color-mix(in srgb, var(--bar) 14%, transparent)" in js and "background: var(--bar)" in js
+    assert "t.track" not in js
 
 
 def test_schema():

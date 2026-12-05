@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.7 (05.12.2026)
+
+- Roof card bars (Doc 145 B1): the empty track is now a faint, see-through tint
+  of the bar's own colour instead of a solid dark blue, so 0 % no longer looks
+  like a full bar in dark mode. The fill keeps the bar colour (battery green, PV
+  sun colour).
+
 ## 0.11.6 (05.12.2026)
 
 Roof card improvements (Doc 145). Nothing else changes.

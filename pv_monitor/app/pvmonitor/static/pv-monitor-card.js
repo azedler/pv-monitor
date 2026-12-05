@@ -22,8 +22,8 @@ const POWER = { W: 1, kW: 1000, MW: 1e6 };
 })();
 
 const THEMES = {
-  dark: { text: "#EEF1F7", muted: "#9AA6C2", accent: "#F5B342", roof: "#1B2440", ridge: "#3A4870", cell: "#0B1020", pill: "#0B1020", lo: [52, 46, 40], hi: [245, 179, 66], none: "#2A3350", store: "#4CC38A", track: "#1E2A4A" },
-  light: { text: "#141A2E", muted: "#5A6683", accent: "#9A6200", roof: "#E6E9F1", ridge: "#B9C2D6", cell: "#FFFFFF", pill: "#FFFFFF", lo: [232, 226, 214], hi: [242, 169, 59], none: "#D5DAE5", store: "#2FB277", track: "#E6E9F1" },
+  dark: { text: "#EEF1F7", muted: "#9AA6C2", accent: "#F5B342", roof: "#1B2440", ridge: "#3A4870", cell: "#0B1020", pill: "#0B1020", lo: [52, 46, 40], hi: [245, 179, 66], none: "#2A3350", store: "#4CC38A" },
+  light: { text: "#141A2E", muted: "#5A6683", accent: "#9A6200", roof: "#E6E9F1", ridge: "#B9C2D6", cell: "#FFFFFF", pill: "#FFFFFF", lo: [232, 226, 214], hi: [242, 169, 59], none: "#D5DAE5", store: "#2FB277" },
 };
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -76,7 +76,7 @@ class PvMonitorRoofCard extends HTMLElement {
     const width = pct == null ? 0 : pct;
     const value = pct == null ? "–" : `${Math.round(pct).toLocaleString("de-DE")} %`;
     return `<div class="bar"><div class="bar-head"><span class="k">${esc(label)}</span><span class="num bar-v">${value}</span></div>
-      <div class="track" role="meter" aria-label="${esc(label)}" aria-valuemin="0" aria-valuemax="100"${pct == null ? "" : ` aria-valuenow="${Math.round(pct)}"`}><i style="width:${width.toFixed(1)}%;background:${color}"></i></div>
+      <div class="track" style="--bar:${color}" role="meter" aria-label="${esc(label)}" aria-valuemin="0" aria-valuemax="100"${pct == null ? "" : ` aria-valuenow="${Math.round(pct)}"`}><i style="width:${width.toFixed(1)}%"></i></div>
       <span class="bar-sub">${esc(sub)}</span></div>`;
   }
 
@@ -183,8 +183,9 @@ class PvMonitorRoofCard extends HTMLElement {
       .bar { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
       .bar-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; white-space: nowrap; }
       .bar-v { font-size: 20px; font-weight: 700; color: ${t.text}; white-space: nowrap; }
-      .track { height: 10px; border-radius: 999px; background: ${t.track}; overflow: hidden; }
-      .track i { display: block; height: 100%; border-radius: 999px; }
+      /* the empty track is a faint tint of the bar's own colour, so 0 % never reads as full (Doc 145 B1) */
+      .track { height: 10px; border-radius: 999px; background: rgba(128, 128, 128, 0.16); background: color-mix(in srgb, var(--bar) 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bar) 22%, transparent); overflow: hidden; }
+      .track i { display: block; height: 100%; border-radius: 999px; background: var(--bar); }
       .bar-sub { font-size: 12px; color: ${t.muted}; }
     </style>`;
   }
