@@ -51,7 +51,7 @@ class PvMonitorRoofCard extends HTMLElement {
   connectedCallback() {
     if (this._resize || typeof ResizeObserver === "undefined") return;
     this._resize = new ResizeObserver(([entry]) => {
-      const width = Math.round(entry.contentRect.width / 10) * 10;
+      const width = Math.floor(entry.contentRect.width / 10) * 10;  // round down: text never below its minimum
       if (width && width !== this._width) {
         this._width = width;
         if (this._hass) { this._key = null; this.hass = this._hass; }
@@ -182,6 +182,17 @@ class PvMonitorRoofCard extends HTMLElement {
       <svg viewBox="0 0 ${W} ${H.toFixed(0)}" role="img" aria-label="${esc(aria)}">${svg}</svg>
       <div class="foot"><span class="scale"><span>0</span><i style="background:linear-gradient(90deg, ${mix(t.lo, t.hi, 0.2)}, ${mix(t.lo, t.hi, 1)})"></i><span>${top.toLocaleString("de-DE")} W/kWp</span></span>
         <span>Farbe je String nach Leistung pro kWp</span></div></div></ha-card>`;
+    // No width from the observer (e.g. no ResizeObserver, or not laid out as a block):
+    // take it from the rendered card itself and draw once more, before ever relying on 516.
+    if (!this._width) {
+      const measured = this.shadowRoot.querySelector("ha-card")?.getBoundingClientRect().width || 0;
+      if (measured > 0) {
+        this._width = Math.floor(measured / 10) * 10;
+        this._key = null;
+        this.hass = this._hass;
+        return;
+      }
+    }
     const open = this.shadowRoot.querySelector(".open");
     if (open) open.addEventListener("click", () => {
       history.pushState(null, "", panel);
@@ -191,6 +202,8 @@ class PvMonitorRoofCard extends HTMLElement {
 
   _style(t) {
     return `<style>
+      /* a custom element is inline by default, and a ResizeObserver reports 0 for it (Doc 145 H5) */
+      :host { display: block; }
       .wrap { padding: 20px; display: flex; flex-direction: column; gap: 12px; color: ${t.text}; font-family: var(--paper-font-body1_-_font-family, Inter, system-ui, sans-serif); }
       .head { display: flex; justify-content: space-between; align-items: flex-end; gap: 8px 12px; flex-wrap: wrap; }
       .head > div { display: flex; flex-direction: column; gap: 2px; }

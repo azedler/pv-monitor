@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.11.9 (05.12.2026)
+
+- Roof card width (Doc 145 H5): the card element is now a block
+  (`:host { display: block }`). As an inline element in Home Assistant its
+  ResizeObserver reported a width of 0, so 0.11.8 fell back to the old fixed
+  516-unit drawing and the roof stayed small (about 190 px in a 335 px card).
+  If no width is observed, the card now measures itself after drawing and
+  draws once more at that width; 516 is only the last resort. The width is
+  rounded down, so roof text never falls below 11 px.
+
 ## 0.11.8 (05.12.2026)
 
 - Roof card text (Doc 145 B2): the roof is now drawn at the card's real width

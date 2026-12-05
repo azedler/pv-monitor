@@ -73,6 +73,10 @@ def test_card_source():
     # B2: the roof is drawn at the card's real width (1 unit = 1 px), roof text at least 11 px
     assert "new ResizeObserver" in js and "(this._width || 556) - 40" in js
     assert "Math.max(11, Math.min(17, W / 30))" in js
+    # H5: the host is a block (a ResizeObserver reports 0 for inline elements), and without
+    # an observed width the rendered card is measured before the 516 fallback is used
+    assert ":host { display: block; }" in js
+    assert 'querySelector("ha-card")?.getBoundingClientRect().width' in js
 
 
 def test_schema():
