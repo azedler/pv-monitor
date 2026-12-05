@@ -43,6 +43,9 @@ python tests/test_investment_categories.py
 python tests/test_targets.py
 ```
 
+Visual probe of the roof card as Home Assistant embeds it (inline, no flex/grid parent;
+Node + Playwright, invented layout): `node tools/card_probe.js out.png 320 335 560`.
+
 Captured values (readings, monthly values, tariffs, investments) are stored;
 everything derived is recomputed on every request in `pvmonitor/calc.py`.
 
