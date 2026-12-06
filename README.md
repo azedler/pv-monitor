@@ -38,13 +38,19 @@ values:              # more values in the head next to the total (since 0.11.11)
 grid_entity: sensor.example_grid_power   # since 0.11.12: W or kW, positive = feed-in
 grid_max: 12000      # since 0.11.13: end of the grid bar's scale in W each way (default 12000)
 grid_bar: false      # since 0.11.13: hide the grid bar, keep the head value (default true)
+battery_charge_entity: sensor.example_battery_charge_power        # since 0.11.14: W or kW, >= 0
+battery_discharge_entity: sensor.example_battery_discharge_power  # since 0.11.14: W or kW, >= 0
 ```
 
 `grid_entity` adds one head value: "Einspeisung" in green or "Bezug" in orange
 with the amount, "Netz" below 50 W. Since 0.11.13 it also adds a bar below the
 other bars with zero in the middle: feed-in grows to the right in green, grid
 draw to the left in orange; beyond `grid_max` the bar ends at the edge with a
-small arrow.
+small arrow. Since 0.11.14 feed-in is yellow, and with the battery options the
+bar is stacked from the middle: battery charging (green) before the feed-in on
+the right, battery discharging (blue) before the grid draw on the left, one
+scale for the sum of each side, parts below 50 W left out. A line below the
+bar names the visible parts in their colours.
 
 `values` take the entity's unit; energy in Wh from 1.000 on is shown as kWh
 with one decimal. On a narrow card they wrap below the total.

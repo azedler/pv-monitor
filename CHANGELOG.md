@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.11.14 (06.12.2026)
+
+- Roof card (Doc 155 §13): feed-in is shown in yellow (head value and bar).
+- New options `battery_charge_entity` / `battery_discharge_entity` (W or kW,
+  values >= 0): the centre bar is stacked from the middle, battery charging
+  (green) then feed-in (yellow) to the right, battery discharging (blue) then
+  grid draw (orange) to the left. One scale `grid_max` for the sum of each
+  side, arrow beyond it, parts below 50 W not drawn. Below the bar a line of
+  the visible parts in their colours, e.g. "Akku lädt 2,0 kW · Einspeisung
+  1,0 kW", wrapping on a narrow card.
+- Without the battery options the card is as 0.11.13 with only the feed-in
+  colour changed; without `grid_entity` it is byte-identical (HTML and images
+  compared).
+
 ## 0.11.13 (06.12.2026)
 
 - Roof card (Doc 155 §11): with `grid_entity` a centre bar below the other

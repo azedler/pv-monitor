@@ -16,6 +16,10 @@
 // Since 0.11.13 (Doc 155 §11): with `grid_entity` a centre bar below the other
 // bars shows the same value, feed-in to the right, grid draw to the left, on a
 // scale of `grid_max` W each way (default 12000); `grid_bar: false` hides it.
+// Since 0.11.14 (Doc 155 §13): feed-in is yellow; `battery_charge_entity` /
+// `battery_discharge_entity` (W or kW, >= 0) stack battery charging (green)
+// before the feed-in and discharging (blue) before the grid draw, with a line
+// of the visible parts below the bar.
 // Without these options the card looks exactly as before.
 
 // the add-on registers this file with ?v=<add-on version>; no second copy of the number
@@ -35,8 +39,8 @@ const GRID_MAX = 12000; // W: default end of the centre bar's scale on each side
 })();
 
 const THEMES = {
-  dark: { text: "#EEF1F7", muted: "#9AA6C2", accent: "#F5B342", roof: "#1B2440", ridge: "#3A4870", cell: "#0B1020", pill: "#0B1020", lo: [52, 46, 40], hi: [245, 179, 66], none: "#2A3350", store: "#4CC38A", feed: "#4CC38A", draw: "#F08A5D" },
-  light: { text: "#141A2E", muted: "#5A6683", accent: "#9A6200", roof: "#E6E9F1", ridge: "#B9C2D6", cell: "#FFFFFF", pill: "#FFFFFF", lo: [232, 226, 214], hi: [242, 169, 59], none: "#D5DAE5", store: "#2FB277", feed: "#1F8F5A", draw: "#C9541E" },
+  dark: { text: "#EEF1F7", muted: "#9AA6C2", accent: "#F5B342", roof: "#1B2440", ridge: "#3A4870", cell: "#0B1020", pill: "#0B1020", lo: [52, 46, 40], hi: [245, 179, 66], none: "#2A3350", store: "#4CC38A", feed: "#F2C94C", draw: "#F08A5D", batt: "#5AA9F0" },
+  light: { text: "#141A2E", muted: "#5A6683", accent: "#9A6200", roof: "#E6E9F1", ridge: "#B9C2D6", cell: "#FFFFFF", pill: "#FFFFFF", lo: [232, 226, 214], hi: [242, 169, 59], none: "#D5DAE5", store: "#2FB277", feed: "#B08900", draw: "#C9541E", batt: "#2D74C4" },
 };
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -55,8 +59,9 @@ class PvMonitorRoofCard extends HTMLElement {
     // roof / open_button default to true; extra_bars: [{ entity, name, sub, color }] in %;
     // values: [{ entity, name }] shown in the head next to the total;
     // grid_entity: grid power in W or kW, positive = feed-in, shown as "Einspeisung" / "Bezug"
-    // and as a centre bar (grid_bar: false hides the bar; grid_max: end of its scale in W)
-    return { entity: "sensor.pv_monitor_anlage", battery_entity: "", roof: true, open_button: true, extra_bars: [], values: [], grid_entity: "", grid_bar: true, grid_max: GRID_MAX };
+    // and as a centre bar (grid_bar: false hides the bar; grid_max: end of its scale in W);
+    // battery_charge_entity / battery_discharge_entity: battery power (W or kW, >= 0) stacked in that bar
+    return { entity: "sensor.pv_monitor_anlage", battery_entity: "", roof: true, open_button: true, extra_bars: [], values: [], grid_entity: "", grid_bar: true, grid_max: GRID_MAX, battery_charge_entity: "", battery_discharge_entity: "" };
   }
 
   _list(key) {
@@ -108,7 +113,7 @@ class PvMonitorRoofCard extends HTMLElement {
     const strings = layout?.attributes?.strings || [];
     // redraw only when something on the card changes
     const battery = this._config.battery_entity;
-    const key = JSON.stringify([this._width || 0, layout?.state, layout?.attributes?.panel, hass.themes?.darkMode, strings.map((s) => hass.states[s.power_entity]?.state), battery || null, battery ? hass.states[battery]?.state : null, this._extras().map((b) => hass.states[b.entity]?.state), this._list("values").map((b) => hass.states[b.entity]?.state), this._config.grid_entity ? hass.states[this._config.grid_entity]?.state : null]);
+    const key = JSON.stringify([this._width || 0, layout?.state, layout?.attributes?.panel, hass.themes?.darkMode, strings.map((s) => hass.states[s.power_entity]?.state), battery || null, battery ? hass.states[battery]?.state : null, this._extras().map((b) => hass.states[b.entity]?.state), this._list("values").map((b) => hass.states[b.entity]?.state), this._config.grid_entity ? hass.states[this._config.grid_entity]?.state : null, ...[this._config.battery_charge_entity, this._config.battery_discharge_entity].map((e) => (e ? hass.states[e]?.state : null))]);
     if (key === this._key) return;
     this._key = key;
     this._render(layout);
@@ -140,14 +145,54 @@ class PvMonitorRoofCard extends HTMLElement {
   // grid draw to the left; beyond grid_max the bar ends at the edge with a small arrow
   _gridBar(g, dir, name, color, t) {
     const max = Number(this._config.grid_max) > 0 ? Number(this._config.grid_max) : GRID_MAX;
+    const now = g == null ? "" : ` aria-valuenow="${Math.round(g)}"`;
+    const head = `<div class="gbar"><div class="bar-head"><span class="k">${name}</span><span class="num bar-v" style="color:${color}">${fmt(g == null ? null : Math.abs(g))}</span></div>`;
+    const ends = `<div class="gends"><span>Bezug</span><span>Einspeisung</span></div></div>`;
+    if (this._battery()) {
+      // Doc 155 §13: stacked from the middle; right battery charge then feed-in,
+      // left battery discharge then grid draw; one scale for the sum of each side
+      const p = (e) => Math.max(0, this._power(e) ?? 0);
+      const right = [{ key: "charge", label: "Akku lädt", w: p(this._config.battery_charge_entity), c: t.store },
+        { key: "feed", label: "Einspeisung", w: dir === "feed" ? g : 0, c: t.feed }];
+      const left = [{ key: "discharge", label: "Akku entlädt", w: p(this._config.battery_discharge_entity), c: t.batt },
+        { key: "draw", label: "Netz", w: dir === "draw" ? -g : 0, c: t.draw }];
+      let fill = "";
+      const parts = [];
+      for (const [side, segs] of [["feed", right], ["draw", left]]) {
+        const shown = segs.filter((s) => s.w >= GRID_DEADBAND);
+        const sum = shown.reduce((n, s) => n + s.w, 0);
+        const k = sum > max ? max / sum : 1;
+        let pos = 50;
+        shown.forEach((s, i) => {
+          const width = s.w / max * k * 50;
+          const outer = i === shown.length - 1;
+          const cls = outer ? `gfill ${side}${sum > max ? " over" : ""}` : "gfill";
+          fill += `<i class="${cls} ${s.key}" style="${side === "feed" ? "left" : "right"}:${pos.toFixed(1)}%;width:${width.toFixed(1)}%;background:${s.c}"></i>`;
+          pos += width;
+        });
+        parts.push(...shown);
+      }
+      const order = ["discharge", "draw", "charge", "feed"];
+      parts.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
+      const line = parts.length
+        ? `<div class="gparts">${parts.map((s) => `<span style="color:${s.c}">${s.label} ${fmt(s.w)}</span>`).join("")}</div></div>`
+        : ends;
+      return `${head}
+      <div class="gtrack" role="meter" aria-label="Netz: ${name}" aria-valuemin="${-max}" aria-valuemax="${max}"${now}>${fill}<b class="gzero"></b></div>
+      ${line}`;
+    }
     const moving = dir === "feed" || dir === "draw";
     const half = moving ? Math.min(1, Math.abs(g) / max) * 50 : 0;
     const over = moving && Math.abs(g) > max;
     const fill = moving ? `<i class="gfill ${dir}${over ? " over" : ""}" style="${dir === "feed" ? "left" : "right"}:50%;width:${half.toFixed(1)}%;background:${color}"></i>` : "";
-    const now = g == null ? "" : ` aria-valuenow="${Math.round(g)}"`;
-    return `<div class="gbar"><div class="bar-head"><span class="k">${name}</span><span class="num bar-v" style="color:${color}">${fmt(g == null ? null : Math.abs(g))}</span></div>
+    return `${head}
       <div class="gtrack" role="meter" aria-label="Netz: ${name}" aria-valuemin="${-max}" aria-valuemax="${max}"${now}>${fill}<b class="gzero"></b></div>
-      <div class="gends"><span>Bezug</span><span>Einspeisung</span></div></div>`;
+      ${ends}`;
+  }
+
+  // battery power for the centre bar (Doc 155 §13), either option on its own is enough
+  _battery() {
+    return !!(this._config.battery_charge_entity || this._config.battery_discharge_entity);
   }
 
   _render(layout) {
@@ -247,7 +292,7 @@ class PvMonitorRoofCard extends HTMLElement {
     }
     const aria = `Dach von oben: ${strings.map((s) => `${s.name} ${fmt(s.w)}`).join(", ")}`;
     const panel = a.panel;
-    this.shadowRoot.innerHTML = `${this._style(t, !!gridBar)}<ha-card><div class="wrap">
+    this.shadowRoot.innerHTML = `${this._style(t, !!gridBar, !!gridBar && this._battery())}<ha-card><div class="wrap">
       <div class="head"><div class="sum"><span class="k" title="Summe der Strings vor dem Wechselrichter (Gleichstrom). Die Einspeiseleistung (AC) liegt um den Wechselrichterverlust niedriger.">PV-Anlage · jetzt · DC</span><span class="total num">${fmt(total)}</span></div>
         ${valsHtml}${panel && showOpen ? `<button type="button" class="open">PV Monitor öffnen</button>` : ""}</div>
       <div class="bars${barsClass}">${bars}</div>${gridBar}${showRoof ? `
@@ -272,7 +317,7 @@ class PvMonitorRoofCard extends HTMLElement {
     });
   }
 
-  _style(t, gridBar) {
+  _style(t, gridBar, battery) {
     return `<style>
       /* a custom element is inline by default, and a ResizeObserver reports 0 for it (Doc 145 H5) */
       :host { display: block; }
@@ -319,7 +364,10 @@ class PvMonitorRoofCard extends HTMLElement {
       .gfill.feed.over::after { right: 3px; border-left: 5px solid ${t.cell}; border-right: 0; }
       .gfill.draw.over::after { left: 3px; border-right: 5px solid ${t.cell}; border-left: 0; }
       .gzero { position: absolute; top: 0; bottom: 0; left: calc(50% - 1px); width: 2px; background: ${t.muted}; }
-      .gends { display: flex; justify-content: space-between; font-size: 12px; color: ${t.muted}; }` : ""}
+      .gends { display: flex; justify-content: space-between; font-size: 12px; color: ${t.muted}; }` : ""}${battery ? `
+      /* the visible parts of the stacked bar in their colours, wrapping on a narrow card (Doc 155 §13) */
+      .gparts { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 13px; font-weight: 600; }
+      .gparts span { white-space: nowrap; }` : ""}
     </style>`;
   }
 }
