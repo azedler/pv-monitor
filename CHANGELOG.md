@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.12 (06.12.2026)
+
+- Roof card option `grid_entity:` (Doc 155 §9): grid power in W or kW,
+  positive = feed-in. Shown as one head value after `values`: "Einspeisung"
+  (green) or "Bezug" (orange) with the amount, "Netz" in the text colour
+  below 50 W, "–" without a value. Without the option the card is unchanged.
+
 ## 0.11.11 (06.12.2026)
 
 - Roof card option `values:` (Doc 155 A1): further values such as today's

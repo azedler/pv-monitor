@@ -11,12 +11,15 @@
 // `extra_bars:` adds bars in % after the PV bar ({entity, name, sub, color}).
 // Since 0.11.11 (Doc 155 A1): `values:` shows further values ({entity, name}),
 // e.g. today's yields, in the head next to the total.
+// Since 0.11.12 (Doc 155 §9): `grid_entity:` (W or kW, positive = feed-in)
+// adds one head value "Einspeisung" (green) or "Bezug" (orange) with the amount.
 // Without these options the card looks exactly as before.
 
 // the add-on registers this file with ?v=<add-on version>; no second copy of the number
 const CARD_VERSION = new URL(import.meta.url).searchParams.get("v") || "dev";
 const CODES = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
 const POWER = { W: 1, kW: 1000, MW: 1e6 };
+const GRID_DEADBAND = 50; // W: below this the grid counts as balanced ("Netz")
 
 // One font file ships next to this script; @font-face must live in the document.
 (() => {
@@ -28,8 +31,8 @@ const POWER = { W: 1, kW: 1000, MW: 1e6 };
 })();
 
 const THEMES = {
-  dark: { text: "#EEF1F7", muted: "#9AA6C2", accent: "#F5B342", roof: "#1B2440", ridge: "#3A4870", cell: "#0B1020", pill: "#0B1020", lo: [52, 46, 40], hi: [245, 179, 66], none: "#2A3350", store: "#4CC38A" },
-  light: { text: "#141A2E", muted: "#5A6683", accent: "#9A6200", roof: "#E6E9F1", ridge: "#B9C2D6", cell: "#FFFFFF", pill: "#FFFFFF", lo: [232, 226, 214], hi: [242, 169, 59], none: "#D5DAE5", store: "#2FB277" },
+  dark: { text: "#EEF1F7", muted: "#9AA6C2", accent: "#F5B342", roof: "#1B2440", ridge: "#3A4870", cell: "#0B1020", pill: "#0B1020", lo: [52, 46, 40], hi: [245, 179, 66], none: "#2A3350", store: "#4CC38A", feed: "#4CC38A", draw: "#F08A5D" },
+  light: { text: "#141A2E", muted: "#5A6683", accent: "#9A6200", roof: "#E6E9F1", ridge: "#B9C2D6", cell: "#FFFFFF", pill: "#FFFFFF", lo: [232, 226, 214], hi: [242, 169, 59], none: "#D5DAE5", store: "#2FB277", feed: "#1F8F5A", draw: "#C9541E" },
 };
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -46,8 +49,9 @@ class PvMonitorRoofCard extends HTMLElement {
   static getStubConfig() {
     // battery_entity is optional: a battery charge sensor in %, shown as a bar.
     // roof / open_button default to true; extra_bars: [{ entity, name, sub, color }] in %;
-    // values: [{ entity, name }] shown in the head next to the total
-    return { entity: "sensor.pv_monitor_anlage", battery_entity: "", roof: true, open_button: true, extra_bars: [], values: [] };
+    // values: [{ entity, name }] shown in the head next to the total;
+    // grid_entity: grid power in W or kW, positive = feed-in, shown as "Einspeisung" / "Bezug"
+    return { entity: "sensor.pv_monitor_anlage", battery_entity: "", roof: true, open_button: true, extra_bars: [], values: [], grid_entity: "" };
   }
 
   _list(key) {
@@ -99,7 +103,7 @@ class PvMonitorRoofCard extends HTMLElement {
     const strings = layout?.attributes?.strings || [];
     // redraw only when something on the card changes
     const battery = this._config.battery_entity;
-    const key = JSON.stringify([this._width || 0, layout?.state, layout?.attributes?.panel, hass.themes?.darkMode, strings.map((s) => hass.states[s.power_entity]?.state), battery || null, battery ? hass.states[battery]?.state : null, this._extras().map((b) => hass.states[b.entity]?.state), this._list("values").map((b) => hass.states[b.entity]?.state)]);
+    const key = JSON.stringify([this._width || 0, layout?.state, layout?.attributes?.panel, hass.themes?.darkMode, strings.map((s) => hass.states[s.power_entity]?.state), battery || null, battery ? hass.states[battery]?.state : null, this._extras().map((b) => hass.states[b.entity]?.state), this._list("values").map((b) => hass.states[b.entity]?.state), this._config.grid_entity ? hass.states[this._config.grid_entity]?.state : null]);
     if (key === this._key) return;
     this._key = key;
     this._render(layout);
@@ -157,7 +161,17 @@ class PvMonitorRoofCard extends HTMLElement {
     const showOpen = this._config.open_button !== false;
     // further values in the head, right of the total; on a narrow card they wrap below it
     const values = this._list("values");
-    const valsHtml = values.length ? `<div class="vals">${values.map((b) => `<div class="val"><span class="k">${esc(b.name || this._hass.states[b.entity]?.attributes?.friendly_name || b.entity)}</span><span class="num val-v">${this._value(b.entity)}</span></div>`).join("")}</div>` : "";
+    let vals = values.map((b) => `<div class="val"><span class="k">${esc(b.name || this._hass.states[b.entity]?.attributes?.friendly_name || b.entity)}</span><span class="num val-v">${this._value(b.entity)}</span></div>`).join("");
+    // grid flow (Doc 155 §9): one value, named and coloured by direction; positive = feed-in
+    const gridEntity = this._config.grid_entity;
+    if (gridEntity) {
+      const g = this._power(gridEntity);
+      const dir = g == null ? null : g >= GRID_DEADBAND ? "feed" : g <= -GRID_DEADBAND ? "draw" : "even";
+      const name = { feed: "Einspeisung", draw: "Bezug" }[dir] || "Netz";
+      const color = { feed: t.feed, draw: t.draw }[dir] || t.text;
+      vals += `<div class="val grid-${dir || "none"}"><span class="k">${name}</span><span class="num val-v" style="color:${color}">${fmt(g == null ? null : Math.abs(g))}</span></div>`;
+    }
+    const valsHtml = vals ? `<div class="vals">${vals}</div>` : "";
     const top = niceTop(Math.max(1, ...strings.map((s) => s.spec || 0)));
     // no value and 0 W look the same: a module that produces nothing has no colour
     const fill = (s) => (s.spec == null || s.spec <= 0 ? t.none : mix(t.lo, t.hi, 0.2 + 0.8 * Math.min(1, s.spec / top)));

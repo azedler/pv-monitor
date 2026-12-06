@@ -35,7 +35,11 @@ extra_bars:          # more bars in % after the PV bar (0-100; no value shows "â
 values:              # more values in the head next to the total (since 0.11.11)
   - entity: sensor.example_yield_today
     name: PV heute
+grid_entity: sensor.example_grid_power   # since 0.11.12: W or kW, positive = feed-in
 ```
+
+`grid_entity` adds one head value: "Einspeisung" in green or "Bezug" in orange
+with the amount, "Netz" below 50 W.
 
 `values` take the entity's unit; energy in Wh from 1.000 on is shown as kWh
 with one decimal. On a narrow card they wrap below the total.

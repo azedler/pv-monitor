@@ -78,7 +78,11 @@ def test_card_source():
     assert ":host { display: block; }" in js
     assert 'querySelector("ha-card")?.getBoundingClientRect().width' in js
     # Doc 153 A8: roof, open_button and extra_bars, all named in the stub config
-    assert "roof: true, open_button: true, extra_bars: [], values: []" in js
+    assert "roof: true, open_button: true, extra_bars: [], values: [], grid_entity: \"\"" in js
+    # Doc 155 §9: grid flow named and coloured by direction, amount without sign, its state redraws the card
+    assert "const GRID_DEADBAND = 50;" in js and 'feed: "Einspeisung", draw: "Bezug"' in js and '|| "Netz"' in js
+    assert "fmt(g == null ? null : Math.abs(g))" in js and "hass.states[this._config.grid_entity]?.state" in js
+    assert 'feed: "#4CC38A", draw: "#F08A5D"' in js and 'feed: "#1F8F5A", draw: "#C9541E"' in js
     # Doc 155: values in the head next to the total, their states redraw the card,
     # Wh from 1000 on as kWh with one decimal, no value = "–", never wrapped inside a value
     assert "${valsHtml}${panel && showOpen ?" in js
