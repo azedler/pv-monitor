@@ -22,6 +22,10 @@
 // of the visible parts below the bar.
 // Since 0.11.15 (Doc 155 §15): `grid_head: false` leaves out the grid value in
 // the head; the centre bar still shows it.
+// Since 0.11.16 (Doc 155 §18): `grid_import_today_entity` /
+// `grid_export_today_entity` (Wh, kWh or MWh) show today's grid energy below
+// the centre bar, drawn left in orange, fed in right in yellow; the line of
+// battery parts then follows only when at least two parts are visible.
 // Without these options the card looks exactly as before.
 
 // the add-on registers this file with ?v=<add-on version>; no second copy of the number
@@ -63,8 +67,9 @@ class PvMonitorRoofCard extends HTMLElement {
     // grid_entity: grid power in W or kW, positive = feed-in, shown as "Einspeisung" / "Bezug"
     // and as a centre bar (grid_bar: false hides the bar; grid_max: end of its scale in W;
     // grid_head: false hides the value in the head);
-    // battery_charge_entity / battery_discharge_entity: battery power (W or kW, >= 0) stacked in that bar
-    return { entity: "sensor.pv_monitor_anlage", battery_entity: "", roof: true, open_button: true, extra_bars: [], values: [], grid_entity: "", grid_head: true, grid_bar: true, grid_max: GRID_MAX, battery_charge_entity: "", battery_discharge_entity: "" };
+    // battery_charge_entity / battery_discharge_entity: battery power (W or kW, >= 0) stacked in that bar;
+    // grid_import_today_entity / grid_export_today_entity: today's grid energy shown below that bar
+    return { entity: "sensor.pv_monitor_anlage", battery_entity: "", roof: true, open_button: true, extra_bars: [], values: [], grid_entity: "", grid_head: true, grid_bar: true, grid_max: GRID_MAX, battery_charge_entity: "", battery_discharge_entity: "", grid_import_today_entity: "", grid_export_today_entity: "" };
   }
 
   _list(key) {
@@ -116,7 +121,7 @@ class PvMonitorRoofCard extends HTMLElement {
     const strings = layout?.attributes?.strings || [];
     // redraw only when something on the card changes
     const battery = this._config.battery_entity;
-    const key = JSON.stringify([this._width || 0, layout?.state, layout?.attributes?.panel, hass.themes?.darkMode, strings.map((s) => hass.states[s.power_entity]?.state), battery || null, battery ? hass.states[battery]?.state : null, this._extras().map((b) => hass.states[b.entity]?.state), this._list("values").map((b) => hass.states[b.entity]?.state), this._config.grid_entity ? hass.states[this._config.grid_entity]?.state : null, ...[this._config.battery_charge_entity, this._config.battery_discharge_entity].map((e) => (e ? hass.states[e]?.state : null))]);
+    const key = JSON.stringify([this._width || 0, layout?.state, layout?.attributes?.panel, hass.themes?.darkMode, strings.map((s) => hass.states[s.power_entity]?.state), battery || null, battery ? hass.states[battery]?.state : null, this._extras().map((b) => hass.states[b.entity]?.state), this._list("values").map((b) => hass.states[b.entity]?.state), this._config.grid_entity ? hass.states[this._config.grid_entity]?.state : null, ...[this._config.battery_charge_entity, this._config.battery_discharge_entity].map((e) => (e ? hass.states[e]?.state : null)), ...(this._daily() ? [this._config.grid_import_today_entity, this._config.grid_export_today_entity].map((e) => (e ? hass.states[e]?.state : null)) : [])]);
     if (key === this._key) return;
     this._key = key;
     this._render(layout);
@@ -177,9 +182,11 @@ class PvMonitorRoofCard extends HTMLElement {
       }
       const order = ["discharge", "draw", "charge", "feed"];
       parts.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
-      const line = parts.length
-        ? `<div class="gparts">${parts.map((s) => `<span style="color:${s.c}">${s.label} ${fmt(s.w)}</span>`).join("")}</div></div>`
-        : ends;
+      const partsLine = `<div class="gparts">${parts.map((s) => `<span style="color:${s.c}">${s.label} ${fmt(s.w)}</span>`).join("")}</div>`;
+      // Doc 155 §18: with daily values the parts follow only when at least two are visible
+      const line = this._daily()
+        ? `${this._dayLine(t)}${parts.length >= 2 ? partsLine : ""}</div>`
+        : parts.length ? `${partsLine}</div>` : ends;
       return `${head}
       <div class="gtrack" role="meter" aria-label="Netz: ${name}" aria-valuemin="${-max}" aria-valuemax="${max}"${now}>${fill}<b class="gzero"></b></div>
       ${line}`;
@@ -190,12 +197,32 @@ class PvMonitorRoofCard extends HTMLElement {
     const fill = moving ? `<i class="gfill ${dir}${over ? " over" : ""}" style="${dir === "feed" ? "left" : "right"}:50%;width:${half.toFixed(1)}%;background:${color}"></i>` : "";
     return `${head}
       <div class="gtrack" role="meter" aria-label="Netz: ${name}" aria-valuemin="${-max}" aria-valuemax="${max}"${now}>${fill}<b class="gzero"></b></div>
-      ${ends}`;
+      ${this._daily() ? `${this._dayLine(t)}</div>` : ends}`;
   }
 
   // battery power for the centre bar (Doc 155 §13), either option on its own is enough
   _battery() {
     return !!(this._config.battery_charge_entity || this._config.battery_discharge_entity);
+  }
+
+  // today's grid energy below the centre bar (Doc 155 §18), either option on its own is enough
+  _daily() {
+    return !!(this._config.grid_import_today_entity || this._config.grid_export_today_entity);
+  }
+
+  // energy in Wh, kWh or MWh: below 1 kWh in Wh, otherwise kWh with one decimal
+  _energy(entityId) {
+    const st = this._hass.states[entityId];
+    const v = st ? Number.parseFloat(st.state) * ({ Wh: 1, kWh: 1000, MWh: 1e6 }[st.attributes?.unit_of_measurement] ?? 1000) : Number.NaN;
+    if (!Number.isFinite(v)) return "–";
+    return Math.abs(v) < 1000 ? `${Math.round(v).toLocaleString("de-DE")} Wh` : `${(v / 1000).toLocaleString("de-DE", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} kWh`;
+  }
+
+  // left orange "heute bezogen", right yellow "eingespeist"; shorter on a narrow card
+  _dayLine(t) {
+    const imp = this._config.grid_import_today_entity, exp = this._config.grid_export_today_entity;
+    const narrow = (this._width || 556) - 40 < 320;
+    return `<div class="gday"><span style="color:${t.draw}">${imp ? `${narrow ? "bezogen" : "heute bezogen"} ${this._energy(imp)}` : ""}</span><span style="color:${t.feed}">${exp ? `eingespeist ${this._energy(exp)}` : ""}</span></div>`;
   }
 
   _render(layout) {
@@ -296,7 +323,7 @@ class PvMonitorRoofCard extends HTMLElement {
     }
     const aria = `Dach von oben: ${strings.map((s) => `${s.name} ${fmt(s.w)}`).join(", ")}`;
     const panel = a.panel;
-    this.shadowRoot.innerHTML = `${this._style(t, !!gridBar, !!gridBar && this._battery())}<ha-card><div class="wrap">
+    this.shadowRoot.innerHTML = `${this._style(t, !!gridBar, !!gridBar && this._battery(), !!gridBar && this._daily())}<ha-card><div class="wrap">
       <div class="head"><div class="sum"><span class="k" title="Summe der Strings vor dem Wechselrichter (Gleichstrom). Die Einspeiseleistung (AC) liegt um den Wechselrichterverlust niedriger.">PV-Anlage · jetzt · DC</span><span class="total num">${fmt(total)}</span></div>
         ${valsHtml}${panel && showOpen ? `<button type="button" class="open">PV Monitor öffnen</button>` : ""}</div>
       <div class="bars${barsClass}">${bars}</div>${gridBar}${showRoof ? `
@@ -321,7 +348,7 @@ class PvMonitorRoofCard extends HTMLElement {
     });
   }
 
-  _style(t, gridBar, battery) {
+  _style(t, gridBar, battery, daily) {
     return `<style>
       /* a custom element is inline by default, and a ResizeObserver reports 0 for it (Doc 145 H5) */
       :host { display: block; }
@@ -371,7 +398,10 @@ class PvMonitorRoofCard extends HTMLElement {
       .gends { display: flex; justify-content: space-between; font-size: 12px; color: ${t.muted}; }` : ""}${battery ? `
       /* the visible parts of the stacked bar in their colours, wrapping on a narrow card (Doc 155 §13) */
       .gparts { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 13px; font-weight: 600; }
-      .gparts span { white-space: nowrap; }` : ""}
+      .gparts span { white-space: nowrap; }` : ""}${daily ? `
+      /* today's grid energy below the centre bar (Doc 155 §18) */
+      .gday { display: flex; justify-content: space-between; gap: 2px 12px; font-size: 13px; font-weight: 600; }
+      .gday span { white-space: nowrap; }` : ""}
     </style>`;
   }
 }

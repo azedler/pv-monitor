@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.11.16 (06.12.2026)
+
+- Roof card (Doc 155 §18): new options `grid_import_today_entity` /
+  `grid_export_today_entity` (Wh, kWh or MWh, e.g. daily utility meters). Below
+  the centre bar the card shows "heute bezogen 7,2 kWh" left in orange and
+  "eingespeist 850 Wh" right in yellow, in place of "Bezug ... Einspeisung";
+  on a narrow card "bezogen". With the battery options the line of parts
+  follows as a second line only when at least two parts are visible.
+- Without the new options the card is byte-identical to 0.11.15 (HTML and
+  images compared).
+
 ## 0.11.15 (06.12.2026)
 
 - Roof card (Doc 155 §15): new option `grid_head: false` leaves out the grid

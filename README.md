@@ -41,6 +41,8 @@ grid_bar: false      # since 0.11.13: hide the grid bar, keep the head value (de
 grid_head: false     # since 0.11.15: hide the head value, keep the grid bar (default true)
 battery_charge_entity: sensor.example_battery_charge_power        # since 0.11.14: W or kW, >= 0
 battery_discharge_entity: sensor.example_battery_discharge_power  # since 0.11.14: W or kW, >= 0
+grid_import_today_entity: sensor.example_grid_import_today        # since 0.11.16: Wh, kWh or MWh
+grid_export_today_entity: sensor.example_grid_export_today        # since 0.11.16: Wh, kWh or MWh
 ```
 
 `grid_entity` adds one head value: "Einspeisung" in green or "Bezug" in orange
@@ -53,6 +55,10 @@ the right, battery discharging (blue) before the grid draw on the left, one
 scale for the sum of each side, parts below 50 W left out. A line below the
 bar names the visible parts in their colours. Since 0.11.15 `grid_head: false`
 leaves out the head value; the bar still shows the name and the amount.
+Since 0.11.16 the today options show today's grid energy below the bar, "heute
+bezogen" left in orange and "eingespeist" right in yellow (below 1 kWh in Wh);
+with the battery options the line of parts then follows only when at least two
+parts are visible.
 
 `values` take the entity's unit; energy in Wh from 1.000 on is shown as kWh
 with one decimal. On a narrow card they wrap below the total.

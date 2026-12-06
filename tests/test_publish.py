@@ -78,14 +78,14 @@ def test_card_source():
     assert ":host { display: block; }" in js
     assert 'querySelector("ha-card")?.getBoundingClientRect().width' in js
     # Doc 153 A8: roof, open_button and extra_bars, all named in the stub config
-    assert "roof: true, open_button: true, extra_bars: [], values: [], grid_entity: \"\", grid_head: true, grid_bar: true, grid_max: GRID_MAX, battery_charge_entity: \"\", battery_discharge_entity: \"\"" in js
+    assert "roof: true, open_button: true, extra_bars: [], values: [], grid_entity: \"\", grid_head: true, grid_bar: true, grid_max: GRID_MAX, battery_charge_entity: \"\", battery_discharge_entity: \"\", grid_import_today_entity: \"\", grid_export_today_entity: \"\"" in js
     # Doc 155 §13: battery stacked in the centre bar (charge green then feed-in yellow to the right,
     # discharge blue then grid draw orange to the left), parts below 50 W not drawn, one scale per side,
     # a line of the visible parts; its CSS only with the battery options; battery states redraw the card
     assert 'label: "Akku lädt"' in js and 'label: "Akku entlädt"' in js and "c: t.batt" in js and "c: t.store" in js
     assert "segs.filter((s) => s.w >= GRID_DEADBAND)" in js and "sum > max ? max / sum : 1" in js
     assert '["discharge", "draw", "charge", "feed"]' in js and '<div class="gparts">' in js
-    assert "this._style(t, !!gridBar, !!gridBar && this._battery())" in js and "${battery ? `" in js
+    assert "this._style(t, !!gridBar, !!gridBar && this._battery()," in js and "${battery ? `" in js
     assert "[this._config.battery_charge_entity, this._config.battery_discharge_entity].map((e) => (e ? hass.states[e]?.state : null))" in js
     # Doc 155 §11: centre bar only with grid_entity and not grid_bar: false; its CSS only when it is drawn,
     # so without it the card stays byte-identical; scale grid_max (default 12 kW), arrow beyond it
@@ -96,6 +96,9 @@ def test_card_source():
     # Doc 155 §9: grid flow named and coloured by direction, amount without sign, its state redraws the card
     assert "const GRID_DEADBAND = 50;" in js and 'feed: "Einspeisung", draw: "Bezug"' in js and '|| "Netz"' in js
     assert "fmt(g == null ? null : Math.abs(g))" in js and "hass.states[this._config.grid_entity]?.state" in js
+    # Doc 155 §18: today's grid energy below the bar, parts only from two on, its CSS only when shown
+    assert 'heute bezogen' in js and '`eingespeist ${this._energy(exp)}`' in js and "parts.length >= 2 ? partsLine" in js
+    assert "!!gridBar && this._daily()" in js and "${daily ? `" in js
     # Doc 155 §15: grid_head: false leaves out the head value only
     assert 'if (this._config.grid_head !== false) vals += `<div class="val grid-' in js
     # Doc 155 §13: feed-in yellow, battery discharge blue
