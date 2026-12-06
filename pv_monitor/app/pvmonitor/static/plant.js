@@ -457,6 +457,10 @@ const Plant = (() => {
         selected = null;
         renderSetup();
         btnFlash("Gespeichert");
+        // the economics depend on the layout (hut meter, hut in yield): reload
+        // them like investments and months do, so "Wirtschaft" is current at once
+        state = await api("GET", "api/state");
+        window.render(); // app.js render(); Plant's own render() shadows the name here
       });
     }
     renderSetup();
@@ -479,7 +483,7 @@ const Plant = (() => {
       layout = res.layout;
       haOk = res.ha;
     } catch (err) {
-      layout = { areas: [], strings: [], devices: [], yield_entity: null, hut_entity: null, hut_in_yield: true };
+      layout = { areas: [], strings: [], devices: [], yield_entity: null, hut_entity: null, hut_in_yield: false };
       showError(err.message);
     }
     onTab(document.querySelector("#tabs button.active").dataset.tab);

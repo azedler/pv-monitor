@@ -56,7 +56,7 @@ LAYOUT = plant.validate_layout({
 
 
 def files_under(root):
-    return {str(p.relative_to(root)): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+    return {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*") if p.is_file()}
 
 
 def test_card_source():
@@ -77,6 +77,15 @@ def test_card_source():
     # an observed width the rendered card is measured before the 516 fallback is used
     assert ":host { display: block; }" in js
     assert 'querySelector("ha-card")?.getBoundingClientRect().width' in js
+    # Doc 153 A8: roof, open_button and extra_bars, all named in the stub config
+    assert "roof: true, open_button: true, extra_bars: []" in js
+    assert 'this._config.roof !== false' in js and 'this._config.open_button !== false' in js
+    assert "panel && showOpen ?" in js and "${showRoof ? `" in js
+    # extra bars: in % like the battery (0-100, no value = "–"), their states redraw the card
+    assert "this._percent(b.entity)" in js and "this._extras().map((b) => hass.states[b.entity]?.state)" in js
+    # 1 bar full width, 2 side by side as before, 3+ wrap on a narrow card without cutting the value
+    assert 'nBars === 1 ? " one" : nBars === 2 ? "" : " many"' in js
+    assert "repeat(auto-fit, minmax(80px, 1fr))" in js and ".bars.many .bar-head { flex-direction: column;" in js
 
 
 def test_schema():

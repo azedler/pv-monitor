@@ -21,6 +21,22 @@ sensor in % adds a charge bar next to the PV bar). It is installed by the add-on
 `/config/www/pv-monitor/`, one Lovelace resource) and draws the layout from the
 state `sensor.pv_monitor_anlage`. Removal is described in `CHANGELOG.md` 0.11.0.
 
+Further card options (all optional, since 0.11.10):
+
+```yaml
+type: custom:pv-monitor-roof-card
+roof: false          # hide the roof drawing and its colour scale (default true)
+open_button: false   # hide the "PV Monitor öffnen" button (default true)
+extra_bars:          # more bars in % after the PV bar (0-100; no value shows "–")
+  - entity: sensor.example_share_percent
+    name: Ökostrom
+    sub: Anteil im Netz
+    color: "#2E9E5B"
+```
+
+Three or more bars sit side by side while there is room and wrap on a narrow
+card. Without these options the card looks as before.
+
 ## Develop
 
 ```

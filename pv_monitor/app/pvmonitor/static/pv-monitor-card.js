@@ -6,6 +6,10 @@
 // outside requests. Configuration: `type: custom:pv-monitor-roof-card`,
 // optionally `entity:` for another layout sensor and `battery_entity:` for a
 // battery charge sensor in % (then a charge bar is shown next to the PV bar).
+// Since 0.11.10 (Doc 153 A8): `roof: false` hides the roof drawing and its
+// colour scale, `open_button: false` hides "PV Monitor öffnen", and
+// `extra_bars:` adds bars in % after the PV bar ({entity, name, sub, color}).
+// Without these options the card looks exactly as before.
 
 // the add-on registers this file with ?v=<add-on version>; no second copy of the number
 const CARD_VERSION = new URL(import.meta.url).searchParams.get("v") || "dev";
@@ -38,8 +42,14 @@ class PvMonitorRoofCard extends HTMLElement {
   }
 
   static getStubConfig() {
-    // battery_entity is optional: a battery charge sensor in %, shown as a bar
-    return { entity: "sensor.pv_monitor_anlage", battery_entity: "" };
+    // battery_entity is optional: a battery charge sensor in %, shown as a bar.
+    // roof / open_button default to true; extra_bars: [{ entity, name, sub, color }] in %
+    return { entity: "sensor.pv_monitor_anlage", battery_entity: "", roof: true, open_button: true, extra_bars: [] };
+  }
+
+  _extras() {
+    const list = this._config.extra_bars;
+    return Array.isArray(list) ? list.filter((b) => b && typeof b.entity === "string" && b.entity) : [];
   }
 
   getCardSize() {
@@ -71,7 +81,7 @@ class PvMonitorRoofCard extends HTMLElement {
     const strings = layout?.attributes?.strings || [];
     // redraw only when something on the card changes
     const battery = this._config.battery_entity;
-    const key = JSON.stringify([this._width || 0, layout?.state, layout?.attributes?.panel, hass.themes?.darkMode, strings.map((s) => hass.states[s.power_entity]?.state), battery || null, battery ? hass.states[battery]?.state : null]);
+    const key = JSON.stringify([this._width || 0, layout?.state, layout?.attributes?.panel, hass.themes?.darkMode, strings.map((s) => hass.states[s.power_entity]?.state), battery || null, battery ? hass.states[battery]?.state : null, this._extras().map((b) => hass.states[b.entity]?.state)]);
     if (key === this._key) return;
     this._key = key;
     this._render(layout);
@@ -120,7 +130,13 @@ class PvMonitorRoofCard extends HTMLElement {
     const kwpText = `der ${kwp.toLocaleString("de-DE", { maximumFractionDigits: 2 })} kWp`;
     const batteryEntity = this._config.battery_entity;
     const bars = (batteryEntity ? this._bar("Batterie", this._percent(batteryEntity), "Ladestand", t.store, t) : "")
-      + this._bar("PV", pvPct, kwpText, t.accent, t);
+      + this._bar("PV", pvPct, kwpText, t.accent, t)
+      + this._extras().map((b) => this._bar(b.name || this._hass.states[b.entity]?.attributes?.friendly_name || b.entity, this._percent(b.entity), b.sub || "", b.color || t.store, t)).join("");
+    const nBars = (batteryEntity ? 2 : 1) + this._extras().length;
+    // 1 bar: full width, 2: side by side as before, 3 and more: as many as fit, wrapping on a narrow card
+    const barsClass = nBars === 1 ? " one" : nBars === 2 ? "" : " many";
+    const showRoof = this._config.roof !== false;
+    const showOpen = this._config.open_button !== false;
     const top = niceTop(Math.max(1, ...strings.map((s) => s.spec || 0)));
     // no value and 0 W look the same: a module that produces nothing has no colour
     const fill = (s) => (s.spec == null || s.spec <= 0 ? t.none : mix(t.lo, t.hi, 0.2 + 0.8 * Math.min(1, s.spec / top)));
@@ -177,11 +193,11 @@ class PvMonitorRoofCard extends HTMLElement {
     const panel = a.panel;
     this.shadowRoot.innerHTML = `${this._style(t)}<ha-card><div class="wrap">
       <div class="head"><div class="sum"><span class="k" title="Summe der Strings vor dem Wechselrichter (Gleichstrom). Die Einspeiseleistung (AC) liegt um den Wechselrichterverlust niedriger.">PV-Anlage · jetzt · DC</span><span class="total num">${fmt(total)}</span></div>
-        ${panel ? `<button type="button" class="open">PV Monitor öffnen</button>` : ""}</div>
-      <div class="bars${batteryEntity ? "" : " one"}">${bars}</div>
+        ${panel && showOpen ? `<button type="button" class="open">PV Monitor öffnen</button>` : ""}</div>
+      <div class="bars${barsClass}">${bars}</div>${showRoof ? `
       <svg viewBox="0 0 ${W} ${H.toFixed(0)}" role="img" aria-label="${esc(aria)}">${svg}</svg>
       <div class="foot"><span class="scale"><span>0</span><i style="background:linear-gradient(90deg, ${mix(t.lo, t.hi, 0.2)}, ${mix(t.lo, t.hi, 1)})"></i><span>${top.toLocaleString("de-DE")} W/kWp</span></span>
-        <span>Farbe je String nach Leistung pro kWp</span></div></div></ha-card>`;
+        <span>Farbe je String nach Leistung pro kWp</span></div>` : ""}</div></ha-card>`;
     // No width from the observer (e.g. no ResizeObserver, or not laid out as a block):
     // take it from the rendered card itself and draw once more, before ever relying on 516.
     if (!this._width) {
@@ -221,6 +237,10 @@ class PvMonitorRoofCard extends HTMLElement {
       .hint { margin: 0; color: ${t.muted}; }
       .bars { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
       .bars.one { grid-template-columns: 1fr; }
+      /* 3 and more bars: side by side while each gets 80 px (3 fit a phone card), otherwise they wrap;
+         label above value in every bar, so no value is cut and all bars stay on one line */
+      .bars.many { grid-template-columns: repeat(auto-fit, minmax(80px, 1fr)); gap: 12px; }
+      .bars.many .bar-head { flex-direction: column; align-items: flex-start; gap: 0; }
       .bar { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
       .bar-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; white-space: nowrap; }
       .bar-v { font-size: 20px; font-weight: 700; color: ${t.text}; white-space: nowrap; }

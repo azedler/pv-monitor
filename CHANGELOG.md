@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.11.10 (06.12.2026)
+
+- Setup (Doc 153 O1): after "Einrichtung speichern" the economics are loaded
+  again, so Wirtschaft -> Hundehütte (with the "Fehlende Monate ..." button) is
+  current without reloading the page. A failed save loads nothing and keeps
+  its error message.
+- Setup (Doc 153 O2): a new, empty layout starts with "PV-Ertrag enthält die
+  Hundehütte" switched off. A stored layout keeps its meaning: `true` and
+  `false` are read as they are, a layout stored without the key still means
+  `true` (as before). No data migration.
+- Roof card options (Doc 153 A8): `roof: false` hides the roof drawing and the
+  colour scale, `open_button: false` hides "PV Monitor öffnen", `extra_bars:`
+  adds bars in % (`entity`, `name`, `sub`, `color`). Three or more bars wrap
+  on a narrow card instead of cutting values. Without the options the card is
+  unchanged. See README.
+- Tests (Doc 153 O3): `test_publish` compares paths with `as_posix()`, so it
+  also passes on Windows.
+
 ## 0.11.9 (05.12.2026)
 
 - Roof card width (Doc 145 H5): the card element is now a block

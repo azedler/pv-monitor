@@ -94,6 +94,7 @@ def main():
     hut = target(state, "hut")
     assert hut["benefit_total"] == 0.0 and hut["months"] == [] and hut["since"] is None
     assert hut["cost"] == 300.0 and hut["break_even"] is None
+    assert hut["hut_in_yield"] is False  # no layout stored yet: the new default (0.11.10)
     pv = target(state, "pv")
     assert abs(pv["benefit_total"] - (revenue_before - storage["benefit_total"])) < EPS
     assert pv["cost"] == 15400.0 and pv["items"] == 3

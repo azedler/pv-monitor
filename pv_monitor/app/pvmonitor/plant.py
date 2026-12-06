@@ -16,7 +16,7 @@ ENTITY = re.compile(r"^[a-z_]+\.[a-z0-9_]+$")
 IDENT = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 KINDS = ("grid", "battery", "consumer")
 FORECAST_KEYS = ("forecast_today_entity", "forecast_tomorrow_entity")
-EMPTY = {"areas": [], "strings": [], "devices": [], "yield_entity": None, "hut_entity": None, "hut_in_yield": True, **dict.fromkeys(FORECAST_KEYS)}
+EMPTY = {"areas": [], "strings": [], "devices": [], "yield_entity": None, "hut_entity": None, "hut_in_yield": False, **dict.fromkeys(FORECAST_KEYS)}
 MAX_ITEMS = 60
 MAX_SIDE = 40
 
@@ -157,7 +157,9 @@ def validate_layout(doc):
         "yield_entity": _entity(doc, "yield_entity"),
         # the hut's own yield meter, for its share in "Wirtschaft" (Doc 142 §12.8)
         "hut_entity": _entity(doc, "hut_entity"),
-        # whether the monthly PV yield already contains the hut
+        # whether the monthly PV yield already contains the hut. A new layout
+        # starts with False (EMPTY); a stored layout without the key keeps the
+        # old meaning True, so nothing changes silently when it is read.
         "hut_in_yield": doc.get("hut_in_yield", True) is not False,
         # the yield forecast for today and tomorrow, in kWh
         **{key: _entity(doc, key) for key in FORECAST_KEYS},

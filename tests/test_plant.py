@@ -54,7 +54,14 @@ def near(a, b, tol=1e-6):
 
 def test_layout(c):
     empty = c.get("/api/plant/layout").json()
-    assert empty == {"layout": {"areas": [], "strings": [], "devices": [], "yield_entity": None, "hut_entity": None, "hut_in_yield": True, "forecast_today_entity": None, "forecast_tomorrow_entity": None}, "ha": True}
+    assert empty == {"layout": {"areas": [], "strings": [], "devices": [], "yield_entity": None, "hut_entity": None, "hut_in_yield": False, "forecast_today_entity": None, "forecast_tomorrow_entity": None}, "ha": True}
+    # a stored layout keeps its meaning: false and true are read back as they
+    # are, a layout without the key (stored before 0.11.10) still means True
+    for stored, read in ((False, False), (True, True), (None, True)):
+        doc = dict(LAYOUT) if stored is None else dict(LAYOUT, hut_in_yield=stored)
+        assert plant.validate_layout(doc)["hut_in_yield"] is read
+        assert c.put("/api/plant/layout", json=doc).status_code == 200
+        assert c.get("/api/plant/layout").json()["layout"]["hut_in_yield"] is read
     saved = c.put("/api/plant/layout", json=LAYOUT)
     assert saved.status_code == 200, saved.text
     layout = c.get("/api/plant/layout").json()["layout"]
