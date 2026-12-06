@@ -13,6 +13,9 @@
 // e.g. today's yields, in the head next to the total.
 // Since 0.11.12 (Doc 155 §9): `grid_entity:` (W or kW, positive = feed-in)
 // adds one head value "Einspeisung" (green) or "Bezug" (orange) with the amount.
+// Since 0.11.13 (Doc 155 §11): with `grid_entity` a centre bar below the other
+// bars shows the same value, feed-in to the right, grid draw to the left, on a
+// scale of `grid_max` W each way (default 12000); `grid_bar: false` hides it.
 // Without these options the card looks exactly as before.
 
 // the add-on registers this file with ?v=<add-on version>; no second copy of the number
@@ -20,6 +23,7 @@ const CARD_VERSION = new URL(import.meta.url).searchParams.get("v") || "dev";
 const CODES = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
 const POWER = { W: 1, kW: 1000, MW: 1e6 };
 const GRID_DEADBAND = 50; // W: below this the grid counts as balanced ("Netz")
+const GRID_MAX = 12000; // W: default end of the centre bar's scale on each side
 
 // One font file ships next to this script; @font-face must live in the document.
 (() => {
@@ -51,7 +55,8 @@ class PvMonitorRoofCard extends HTMLElement {
     // roof / open_button default to true; extra_bars: [{ entity, name, sub, color }] in %;
     // values: [{ entity, name }] shown in the head next to the total;
     // grid_entity: grid power in W or kW, positive = feed-in, shown as "Einspeisung" / "Bezug"
-    return { entity: "sensor.pv_monitor_anlage", battery_entity: "", roof: true, open_button: true, extra_bars: [], values: [], grid_entity: "" };
+    // and as a centre bar (grid_bar: false hides the bar; grid_max: end of its scale in W)
+    return { entity: "sensor.pv_monitor_anlage", battery_entity: "", roof: true, open_button: true, extra_bars: [], values: [], grid_entity: "", grid_bar: true, grid_max: GRID_MAX };
   }
 
   _list(key) {
@@ -131,6 +136,20 @@ class PvMonitorRoofCard extends HTMLElement {
       <span class="bar-sub">${esc(sub)}</span></div>`;
   }
 
+  // centre bar for the grid (Doc 155 §11): zero in the middle, feed-in grows to the right,
+  // grid draw to the left; beyond grid_max the bar ends at the edge with a small arrow
+  _gridBar(g, dir, name, color, t) {
+    const max = Number(this._config.grid_max) > 0 ? Number(this._config.grid_max) : GRID_MAX;
+    const moving = dir === "feed" || dir === "draw";
+    const half = moving ? Math.min(1, Math.abs(g) / max) * 50 : 0;
+    const over = moving && Math.abs(g) > max;
+    const fill = moving ? `<i class="gfill ${dir}${over ? " over" : ""}" style="${dir === "feed" ? "left" : "right"}:50%;width:${half.toFixed(1)}%;background:${color}"></i>` : "";
+    const now = g == null ? "" : ` aria-valuenow="${Math.round(g)}"`;
+    return `<div class="gbar"><div class="bar-head"><span class="k">${name}</span><span class="num bar-v" style="color:${color}">${fmt(g == null ? null : Math.abs(g))}</span></div>
+      <div class="gtrack" role="meter" aria-label="Netz: ${name}" aria-valuemin="${-max}" aria-valuemax="${max}"${now}>${fill}<b class="gzero"></b></div>
+      <div class="gends"><span>Bezug</span><span>Einspeisung</span></div></div>`;
+  }
+
   _render(layout) {
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
     const t = this._hass.themes?.darkMode ? THEMES.dark : THEMES.light;
@@ -164,12 +183,14 @@ class PvMonitorRoofCard extends HTMLElement {
     let vals = values.map((b) => `<div class="val"><span class="k">${esc(b.name || this._hass.states[b.entity]?.attributes?.friendly_name || b.entity)}</span><span class="num val-v">${this._value(b.entity)}</span></div>`).join("");
     // grid flow (Doc 155 §9): one value, named and coloured by direction; positive = feed-in
     const gridEntity = this._config.grid_entity;
+    let gridBar = "";
     if (gridEntity) {
       const g = this._power(gridEntity);
       const dir = g == null ? null : g >= GRID_DEADBAND ? "feed" : g <= -GRID_DEADBAND ? "draw" : "even";
       const name = { feed: "Einspeisung", draw: "Bezug" }[dir] || "Netz";
       const color = { feed: t.feed, draw: t.draw }[dir] || t.text;
       vals += `<div class="val grid-${dir || "none"}"><span class="k">${name}</span><span class="num val-v" style="color:${color}">${fmt(g == null ? null : Math.abs(g))}</span></div>`;
+      if (this._config.grid_bar !== false) gridBar = this._gridBar(g, dir, name, color, t);
     }
     const valsHtml = vals ? `<div class="vals">${vals}</div>` : "";
     const top = niceTop(Math.max(1, ...strings.map((s) => s.spec || 0)));
@@ -226,10 +247,10 @@ class PvMonitorRoofCard extends HTMLElement {
     }
     const aria = `Dach von oben: ${strings.map((s) => `${s.name} ${fmt(s.w)}`).join(", ")}`;
     const panel = a.panel;
-    this.shadowRoot.innerHTML = `${this._style(t)}<ha-card><div class="wrap">
+    this.shadowRoot.innerHTML = `${this._style(t, !!gridBar)}<ha-card><div class="wrap">
       <div class="head"><div class="sum"><span class="k" title="Summe der Strings vor dem Wechselrichter (Gleichstrom). Die Einspeiseleistung (AC) liegt um den Wechselrichterverlust niedriger.">PV-Anlage · jetzt · DC</span><span class="total num">${fmt(total)}</span></div>
         ${valsHtml}${panel && showOpen ? `<button type="button" class="open">PV Monitor öffnen</button>` : ""}</div>
-      <div class="bars${barsClass}">${bars}</div>${showRoof ? `
+      <div class="bars${barsClass}">${bars}</div>${gridBar}${showRoof ? `
       <svg viewBox="0 0 ${W} ${H.toFixed(0)}" role="img" aria-label="${esc(aria)}">${svg}</svg>
       <div class="foot"><span class="scale"><span>0</span><i style="background:linear-gradient(90deg, ${mix(t.lo, t.hi, 0.2)}, ${mix(t.lo, t.hi, 1)})"></i><span>${top.toLocaleString("de-DE")} W/kWp</span></span>
         <span>Farbe je String nach Leistung pro kWp</span></div>` : ""}</div></ha-card>`;
@@ -251,7 +272,7 @@ class PvMonitorRoofCard extends HTMLElement {
     });
   }
 
-  _style(t) {
+  _style(t, gridBar) {
     return `<style>
       /* a custom element is inline by default, and a ResizeObserver reports 0 for it (Doc 145 H5) */
       :host { display: block; }
@@ -286,7 +307,19 @@ class PvMonitorRoofCard extends HTMLElement {
       /* the empty track is a faint tint of the bar's own colour, so 0 % never reads as full (Doc 145 B1) */
       .track { height: 10px; border-radius: 999px; background: rgba(128, 128, 128, 0.16); background: color-mix(in srgb, var(--bar) 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bar) 22%, transparent); overflow: hidden; }
       .track i { display: block; height: 100%; border-radius: 999px; background: var(--bar); }
-      .bar-sub { font-size: 12px; color: ${t.muted}; }
+      .bar-sub { font-size: 12px; color: ${t.muted}; }${gridBar ? `
+      /* grid centre bar (Doc 155 §11): faint track tinted orange on the draw side, green on the feed side */
+      .gbar { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+      .gtrack { position: relative; height: 10px; border-radius: 999px; background: rgba(128, 128, 128, 0.16); background: linear-gradient(90deg, color-mix(in srgb, ${t.draw} 14%, transparent) 50%, color-mix(in srgb, ${t.feed} 14%, transparent) 50%); box-shadow: inset 0 0 0 1px rgba(128, 128, 128, 0.22); overflow: hidden; }
+      .gfill { position: absolute; top: 0; bottom: 0; }
+      .gfill.feed { border-radius: 0 999px 999px 0; }
+      .gfill.draw { border-radius: 999px 0 0 999px; }
+      /* beyond grid_max: a small arrow at the outer end */
+      .gfill.over::after { content: ""; position: absolute; top: 2px; border: 3px solid transparent; }
+      .gfill.feed.over::after { right: 3px; border-left: 5px solid ${t.cell}; border-right: 0; }
+      .gfill.draw.over::after { left: 3px; border-right: 5px solid ${t.cell}; border-left: 0; }
+      .gzero { position: absolute; top: 0; bottom: 0; left: calc(50% - 1px); width: 2px; background: ${t.muted}; }
+      .gends { display: flex; justify-content: space-between; font-size: 12px; color: ${t.muted}; }` : ""}
     </style>`;
   }
 }

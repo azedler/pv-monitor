@@ -78,7 +78,13 @@ def test_card_source():
     assert ":host { display: block; }" in js
     assert 'querySelector("ha-card")?.getBoundingClientRect().width' in js
     # Doc 153 A8: roof, open_button and extra_bars, all named in the stub config
-    assert "roof: true, open_button: true, extra_bars: [], values: [], grid_entity: \"\"" in js
+    assert "roof: true, open_button: true, extra_bars: [], values: [], grid_entity: \"\", grid_bar: true, grid_max: GRID_MAX" in js
+    # Doc 155 §11: centre bar only with grid_entity and not grid_bar: false; its CSS only when it is drawn,
+    # so without it the card stays byte-identical; scale grid_max (default 12 kW), arrow beyond it
+    assert "const GRID_MAX = 12000;" in js and 'if (this._config.grid_bar !== false) gridBar = this._gridBar(' in js
+    assert "${this._style(t, !!gridBar)}" in js and "${gridBar ? `" in js and "</div>${gridBar}${showRoof ?" in js
+    assert "Math.min(1, Math.abs(g) / max) * 50" in js and "Math.abs(g) > max" in js
+    assert '<span>Bezug</span><span>Einspeisung</span>' in js and 'dir === "feed" ? "left" : "right"' in js
     # Doc 155 §9: grid flow named and coloured by direction, amount without sign, its state redraws the card
     assert "const GRID_DEADBAND = 50;" in js and 'feed: "Einspeisung", draw: "Bezug"' in js and '|| "Netz"' in js
     assert "fmt(g == null ? null : Math.abs(g))" in js and "hass.states[this._config.grid_entity]?.state" in js

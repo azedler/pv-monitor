@@ -36,10 +36,15 @@ values:              # more values in the head next to the total (since 0.11.11)
   - entity: sensor.example_yield_today
     name: PV heute
 grid_entity: sensor.example_grid_power   # since 0.11.12: W or kW, positive = feed-in
+grid_max: 12000      # since 0.11.13: end of the grid bar's scale in W each way (default 12000)
+grid_bar: false      # since 0.11.13: hide the grid bar, keep the head value (default true)
 ```
 
 `grid_entity` adds one head value: "Einspeisung" in green or "Bezug" in orange
-with the amount, "Netz" below 50 W.
+with the amount, "Netz" below 50 W. Since 0.11.13 it also adds a bar below the
+other bars with zero in the middle: feed-in grows to the right in green, grid
+draw to the left in orange; beyond `grid_max` the bar ends at the edge with a
+small arrow.
 
 `values` take the entity's unit; energy in Wh from 1.000 on is shown as kWh
 with one decimal. On a narrow card they wrap below the total.

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.11.13 (06.12.2026)
+
+- Roof card (Doc 155 §11): with `grid_entity` a centre bar below the other
+  bars, full width. Zero in the middle with a fine mark, feed-in grows to the
+  right in green, grid draw to the left in orange (colours as the head value),
+  label and amount above it, "Bezug" / "Einspeisung" at the ends. Scale
+  `grid_max` in W each way (default 12000); beyond it the bar ends at the edge
+  with a small arrow; below 50 W no deflection. `grid_bar: false` hides only
+  the bar. Without `grid_entity` the card is byte-identical to 0.11.12, and
+  with `grid_bar: false` too (HTML and images compared).
+
 ## 0.11.12 (06.12.2026)
 
 - Roof card option `grid_entity:` (Doc 155 §9): grid power in W or kW,
