@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.11.11 (06.12.2026)
+
+- Roof card option `values:` (Doc 155 A1): further values such as today's
+  yields (`entity`, `name`) in the head, right of the total where the button
+  used to be. Name small, value large enough to read from a wall tablet, with
+  the entity's unit; Wh from 1.000 on as kWh with one decimal, no value = "–".
+  On a narrow card the values wrap below the total. Without `values` the card
+  is unchanged. See README.
+
 ## 0.11.10 (06.12.2026)
 
 - Setup (Doc 153 O1): after "Einrichtung speichern" the economics are loaded

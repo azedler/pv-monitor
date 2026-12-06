@@ -9,6 +9,8 @@
 // Since 0.11.10 (Doc 153 A8): `roof: false` hides the roof drawing and its
 // colour scale, `open_button: false` hides "PV Monitor öffnen", and
 // `extra_bars:` adds bars in % after the PV bar ({entity, name, sub, color}).
+// Since 0.11.11 (Doc 155 A1): `values:` shows further values ({entity, name}),
+// e.g. today's yields, in the head next to the total.
 // Without these options the card looks exactly as before.
 
 // the add-on registers this file with ?v=<add-on version>; no second copy of the number
@@ -43,13 +45,29 @@ class PvMonitorRoofCard extends HTMLElement {
 
   static getStubConfig() {
     // battery_entity is optional: a battery charge sensor in %, shown as a bar.
-    // roof / open_button default to true; extra_bars: [{ entity, name, sub, color }] in %
-    return { entity: "sensor.pv_monitor_anlage", battery_entity: "", roof: true, open_button: true, extra_bars: [] };
+    // roof / open_button default to true; extra_bars: [{ entity, name, sub, color }] in %;
+    // values: [{ entity, name }] shown in the head next to the total
+    return { entity: "sensor.pv_monitor_anlage", battery_entity: "", roof: true, open_button: true, extra_bars: [], values: [] };
+  }
+
+  _list(key) {
+    const list = this._config[key];
+    return Array.isArray(list) ? list.filter((b) => b && typeof b.entity === "string" && b.entity) : [];
   }
 
   _extras() {
-    const list = this._config.extra_bars;
-    return Array.isArray(list) ? list.filter((b) => b && typeof b.entity === "string" && b.entity) : [];
+    return this._list("extra_bars");
+  }
+
+  // a value with the entity's unit; energy in Wh from 1.000 on as kWh with one decimal
+  _value(entityId) {
+    const st = this._hass.states[entityId];
+    let v = st ? Number.parseFloat(st.state) : Number.NaN;
+    if (!Number.isFinite(v)) return "–";
+    let unit = st.attributes?.unit_of_measurement || "";
+    if (unit === "Wh" && Math.abs(v) >= 1000) { v /= 1000; unit = "kWh"; }
+    const digits = unit === "kWh" || unit === "MWh" ? { minimumFractionDigits: 1, maximumFractionDigits: 1 } : { maximumFractionDigits: 1 };
+    return `${v.toLocaleString("de-DE", digits)}${unit ? ` ${unit}` : ""}`;
   }
 
   getCardSize() {
@@ -81,7 +99,7 @@ class PvMonitorRoofCard extends HTMLElement {
     const strings = layout?.attributes?.strings || [];
     // redraw only when something on the card changes
     const battery = this._config.battery_entity;
-    const key = JSON.stringify([this._width || 0, layout?.state, layout?.attributes?.panel, hass.themes?.darkMode, strings.map((s) => hass.states[s.power_entity]?.state), battery || null, battery ? hass.states[battery]?.state : null, this._extras().map((b) => hass.states[b.entity]?.state)]);
+    const key = JSON.stringify([this._width || 0, layout?.state, layout?.attributes?.panel, hass.themes?.darkMode, strings.map((s) => hass.states[s.power_entity]?.state), battery || null, battery ? hass.states[battery]?.state : null, this._extras().map((b) => hass.states[b.entity]?.state), this._list("values").map((b) => hass.states[b.entity]?.state)]);
     if (key === this._key) return;
     this._key = key;
     this._render(layout);
@@ -137,6 +155,9 @@ class PvMonitorRoofCard extends HTMLElement {
     const barsClass = nBars === 1 ? " one" : nBars === 2 ? "" : " many";
     const showRoof = this._config.roof !== false;
     const showOpen = this._config.open_button !== false;
+    // further values in the head, right of the total; on a narrow card they wrap below it
+    const values = this._list("values");
+    const valsHtml = values.length ? `<div class="vals">${values.map((b) => `<div class="val"><span class="k">${esc(b.name || this._hass.states[b.entity]?.attributes?.friendly_name || b.entity)}</span><span class="num val-v">${this._value(b.entity)}</span></div>`).join("")}</div>` : "";
     const top = niceTop(Math.max(1, ...strings.map((s) => s.spec || 0)));
     // no value and 0 W look the same: a module that produces nothing has no colour
     const fill = (s) => (s.spec == null || s.spec <= 0 ? t.none : mix(t.lo, t.hi, 0.2 + 0.8 * Math.min(1, s.spec / top)));
@@ -193,7 +214,7 @@ class PvMonitorRoofCard extends HTMLElement {
     const panel = a.panel;
     this.shadowRoot.innerHTML = `${this._style(t)}<ha-card><div class="wrap">
       <div class="head"><div class="sum"><span class="k" title="Summe der Strings vor dem Wechselrichter (Gleichstrom). Die Einspeiseleistung (AC) liegt um den Wechselrichterverlust niedriger.">PV-Anlage · jetzt · DC</span><span class="total num">${fmt(total)}</span></div>
-        ${panel && showOpen ? `<button type="button" class="open">PV Monitor öffnen</button>` : ""}</div>
+        ${valsHtml}${panel && showOpen ? `<button type="button" class="open">PV Monitor öffnen</button>` : ""}</div>
       <div class="bars${barsClass}">${bars}</div>${showRoof ? `
       <svg viewBox="0 0 ${W} ${H.toFixed(0)}" role="img" aria-label="${esc(aria)}">${svg}</svg>
       <div class="foot"><span class="scale"><span>0</span><i style="background:linear-gradient(90deg, ${mix(t.lo, t.hi, 0.2)}, ${mix(t.lo, t.hi, 1)})"></i><span>${top.toLocaleString("de-DE")} W/kWp</span></span>
@@ -225,6 +246,10 @@ class PvMonitorRoofCard extends HTMLElement {
       .head > div { display: flex; flex-direction: column; gap: 2px; }
       .sum { flex: 1 0 auto; }
       .total { white-space: nowrap; }
+      /* values next to the total (Doc 155): name small like the total's label, value readable from 2 m */
+      .head > .vals { flex-direction: row; flex-wrap: wrap; align-items: flex-end; gap: 8px 24px; }
+      .val { display: flex; flex-direction: column; gap: 2px; }
+      .val-v { font-size: 28px; font-weight: 700; line-height: 1.1; white-space: nowrap; color: ${t.text}; }
       .k { font-size: 14px; font-weight: 500; color: ${t.muted}; }
       .num { font-family: "PVM Space Grotesk", var(--paper-font-body1_-_font-family, sans-serif); font-variant-numeric: tabular-nums; }
       .total { font-size: 44px; font-weight: 700; line-height: 1; color: ${t.accent}; }

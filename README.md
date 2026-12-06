@@ -32,7 +32,13 @@ extra_bars:          # more bars in % after the PV bar (0-100; no value shows "â
     name: Ã–kostrom
     sub: Anteil im Netz
     color: "#2E9E5B"
+values:              # more values in the head next to the total (since 0.11.11)
+  - entity: sensor.example_yield_today
+    name: PV heute
 ```
+
+`values` take the entity's unit; energy in Wh from 1.000 on is shown as kWh
+with one decimal. On a narrow card they wrap below the total.
 
 Three or more bars sit side by side while there is room and wrap on a narrow
 card. Without these options the card looks as before.

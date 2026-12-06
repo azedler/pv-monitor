@@ -78,7 +78,13 @@ def test_card_source():
     assert ":host { display: block; }" in js
     assert 'querySelector("ha-card")?.getBoundingClientRect().width' in js
     # Doc 153 A8: roof, open_button and extra_bars, all named in the stub config
-    assert "roof: true, open_button: true, extra_bars: []" in js
+    assert "roof: true, open_button: true, extra_bars: [], values: []" in js
+    # Doc 155: values in the head next to the total, their states redraw the card,
+    # Wh from 1000 on as kWh with one decimal, no value = "–", never wrapped inside a value
+    assert "${valsHtml}${panel && showOpen ?" in js
+    assert 'this._list("values").map((b) => hass.states[b.entity]?.state)' in js
+    assert 'unit === "Wh" && Math.abs(v) >= 1000' in js and 'if (!Number.isFinite(v)) return "–";' in js
+    assert ".head > .vals { flex-direction: row; flex-wrap: wrap;" in js and ".val-v { font-size: 28px;" in js
     assert 'this._config.roof !== false' in js and 'this._config.open_button !== false' in js
     assert "panel && showOpen ?" in js and "${showRoof ? `" in js
     # extra bars: in % like the battery (0-100, no value = "–"), their states redraw the card
