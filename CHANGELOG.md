@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.15 (06.12.2026)
+
+- Roof card (Doc 155 §15): new option `grid_head: false` leaves out the grid
+  value ("Einspeisung" / "Bezug" / "Netz") in the head; the centre bar keeps
+  its name, amount and line of parts. Without the option the card is
+  byte-identical to 0.11.14 (HTML and images compared).
+
 ## 0.11.14 (06.12.2026)
 
 - Roof card (Doc 155 §13): feed-in is shown in yellow (head value and bar).

@@ -20,6 +20,8 @@
 // `battery_discharge_entity` (W or kW, >= 0) stack battery charging (green)
 // before the feed-in and discharging (blue) before the grid draw, with a line
 // of the visible parts below the bar.
+// Since 0.11.15 (Doc 155 §15): `grid_head: false` leaves out the grid value in
+// the head; the centre bar still shows it.
 // Without these options the card looks exactly as before.
 
 // the add-on registers this file with ?v=<add-on version>; no second copy of the number
@@ -59,9 +61,10 @@ class PvMonitorRoofCard extends HTMLElement {
     // roof / open_button default to true; extra_bars: [{ entity, name, sub, color }] in %;
     // values: [{ entity, name }] shown in the head next to the total;
     // grid_entity: grid power in W or kW, positive = feed-in, shown as "Einspeisung" / "Bezug"
-    // and as a centre bar (grid_bar: false hides the bar; grid_max: end of its scale in W);
+    // and as a centre bar (grid_bar: false hides the bar; grid_max: end of its scale in W;
+    // grid_head: false hides the value in the head);
     // battery_charge_entity / battery_discharge_entity: battery power (W or kW, >= 0) stacked in that bar
-    return { entity: "sensor.pv_monitor_anlage", battery_entity: "", roof: true, open_button: true, extra_bars: [], values: [], grid_entity: "", grid_bar: true, grid_max: GRID_MAX, battery_charge_entity: "", battery_discharge_entity: "" };
+    return { entity: "sensor.pv_monitor_anlage", battery_entity: "", roof: true, open_button: true, extra_bars: [], values: [], grid_entity: "", grid_head: true, grid_bar: true, grid_max: GRID_MAX, battery_charge_entity: "", battery_discharge_entity: "" };
   }
 
   _list(key) {
@@ -234,7 +237,8 @@ class PvMonitorRoofCard extends HTMLElement {
       const dir = g == null ? null : g >= GRID_DEADBAND ? "feed" : g <= -GRID_DEADBAND ? "draw" : "even";
       const name = { feed: "Einspeisung", draw: "Bezug" }[dir] || "Netz";
       const color = { feed: t.feed, draw: t.draw }[dir] || t.text;
-      vals += `<div class="val grid-${dir || "none"}"><span class="k">${name}</span><span class="num val-v" style="color:${color}">${fmt(g == null ? null : Math.abs(g))}</span></div>`;
+      // grid_head: false leaves this head value out, the centre bar keeps name and amount (Doc 155 §15)
+      if (this._config.grid_head !== false) vals += `<div class="val grid-${dir || "none"}"><span class="k">${name}</span><span class="num val-v" style="color:${color}">${fmt(g == null ? null : Math.abs(g))}</span></div>`;
       if (this._config.grid_bar !== false) gridBar = this._gridBar(g, dir, name, color, t);
     }
     const valsHtml = vals ? `<div class="vals">${vals}</div>` : "";
