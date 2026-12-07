@@ -43,6 +43,7 @@ battery_charge_entity: sensor.example_battery_charge_power        # since 0.11.1
 battery_discharge_entity: sensor.example_battery_discharge_power  # since 0.11.14: W or kW, >= 0
 grid_import_today_entity: sensor.example_grid_import_today        # since 0.11.16: Wh, kWh or MWh
 grid_export_today_entity: sensor.example_grid_export_today        # since 0.11.16: Wh, kWh or MWh
+share_line: false    # since 0.11.18: leave out the line of parts below the grid bar (default true)
 ```
 
 `grid_entity` adds one head value: "Einspeisung" in green or "Bezug" in orange
@@ -61,7 +62,8 @@ with the battery options the line of parts then follows only when at least two
 parts are visible.
 Since 0.11.17, with `battery_entity` and the battery power options, the battery
 bar says "lädt 1,2 kW" in green or "entlädt 405 W" in blue in place of
-"Ladestand" (below 50 W it stays "Ladestand").
+"Ladestand" (below 50 W it stays "Ladestand"). Since 0.11.18 `share_line: false`
+leaves out the line of battery and grid parts below the bar.
 
 `values` take the entity's unit; energy in Wh from 1.000 on is shown as kWh
 with one decimal. On a narrow card they wrap below the total.

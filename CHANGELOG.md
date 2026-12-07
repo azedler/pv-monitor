@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.11.18 (07.12.2026)
+
+- Roof card (Doc 155 §25): new option `share_line: false` leaves out the line
+  of battery and grid parts below the centre bar ("Akku entlädt 1,9 kW · Netz
+  742 W"); the bar, its head, the daily values and the battery bar's line stay.
+  The card gets one line lower.
+- Without the option the card is byte-identical to 0.11.17 (HTML and images
+  compared).
+
 ## 0.11.17 (07.12.2026)
 
 - Roof card (Doc 155 §21): with `battery_entity` and

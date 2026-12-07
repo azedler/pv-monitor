@@ -29,6 +29,8 @@
 // Since 0.11.17 (Doc 155 §21): with `battery_entity` and the battery power
 // options the battery bar says "lädt X kW" (green) or "entlädt X kW" (blue)
 // in place of "Ladestand"; below 50 W it stays "Ladestand".
+// Since 0.11.18 (Doc 155 §25): `share_line: false` leaves out the line of
+// battery and grid parts below the centre bar.
 // Without these options the card looks exactly as before.
 
 // the add-on registers this file with ?v=<add-on version>; no second copy of the number
@@ -71,8 +73,9 @@ class PvMonitorRoofCard extends HTMLElement {
     // and as a centre bar (grid_bar: false hides the bar; grid_max: end of its scale in W;
     // grid_head: false hides the value in the head);
     // battery_charge_entity / battery_discharge_entity: battery power (W or kW, >= 0) stacked in that bar;
-    // grid_import_today_entity / grid_export_today_entity: today's grid energy shown below that bar
-    return { entity: "sensor.pv_monitor_anlage", battery_entity: "", roof: true, open_button: true, extra_bars: [], values: [], grid_entity: "", grid_head: true, grid_bar: true, grid_max: GRID_MAX, battery_charge_entity: "", battery_discharge_entity: "", grid_import_today_entity: "", grid_export_today_entity: "" };
+    // grid_import_today_entity / grid_export_today_entity: today's grid energy shown below that bar;
+    // share_line: false leaves out the line of battery and grid parts below that bar
+    return { entity: "sensor.pv_monitor_anlage", battery_entity: "", roof: true, open_button: true, extra_bars: [], values: [], grid_entity: "", grid_head: true, grid_bar: true, grid_max: GRID_MAX, battery_charge_entity: "", battery_discharge_entity: "", grid_import_today_entity: "", grid_export_today_entity: "", share_line: true };
   }
 
   _list(key) {
@@ -187,9 +190,11 @@ class PvMonitorRoofCard extends HTMLElement {
       parts.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
       const partsLine = `<div class="gparts">${parts.map((s) => `<span style="color:${s.c}">${s.label} ${fmt(s.w)}</span>`).join("")}</div>`;
       // Doc 155 §18: with daily values the parts follow only when at least two are visible
+      // Doc 155 §25: share_line: false leaves the line of parts out altogether
+      const share = this._config.share_line !== false;
       const line = this._daily()
-        ? `${this._dayLine(t)}${parts.length >= 2 ? partsLine : ""}</div>`
-        : parts.length ? `${partsLine}</div>` : ends;
+        ? `${this._dayLine(t)}${share && parts.length >= 2 ? partsLine : ""}</div>`
+        : share && parts.length ? `${partsLine}</div>` : ends;
       return `${head}
       <div class="gtrack" role="meter" aria-label="Netz: ${name}" aria-valuemin="${-max}" aria-valuemax="${max}"${now}>${fill}<b class="gzero"></b></div>
       ${line}`;
