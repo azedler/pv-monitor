@@ -26,6 +26,9 @@
 // `grid_export_today_entity` (Wh, kWh or MWh) show today's grid energy below
 // the centre bar, drawn left in orange, fed in right in yellow; the line of
 // battery parts then follows only when at least two parts are visible.
+// Since 0.11.17 (Doc 155 §21): with `battery_entity` and the battery power
+// options the battery bar says "lädt X kW" (green) or "entlädt X kW" (blue)
+// in place of "Ladestand"; below 50 W it stays "Ladestand".
 // Without these options the card looks exactly as before.
 
 // the add-on registers this file with ?v=<add-on version>; no second copy of the number
@@ -141,12 +144,12 @@ class PvMonitorRoofCard extends HTMLElement {
     return Number.isFinite(v) ? Math.max(0, Math.min(100, v)) : null;
   }
 
-  _bar(label, pct, sub, color, t) {
+  _bar(label, pct, sub, color, t, subColor) {
     const width = pct == null ? 0 : pct;
     const value = pct == null ? "–" : `${Math.round(pct).toLocaleString("de-DE")} %`;
     return `<div class="bar"><div class="bar-head"><span class="k">${esc(label)}</span><span class="num bar-v">${value}</span></div>
       <div class="track" style="--bar:${color}" role="meter" aria-label="${esc(label)}" aria-valuemin="0" aria-valuemax="100"${pct == null ? "" : ` aria-valuenow="${Math.round(pct)}"`}><i style="width:${width.toFixed(1)}%"></i></div>
-      <span class="bar-sub">${esc(sub)}</span></div>`;
+      <span class="bar-sub"${subColor ? ` style="color:${subColor}"` : ""}>${esc(sub)}</span></div>`;
   }
 
   // centre bar for the grid (Doc 155 §11): zero in the middle, feed-in grows to the right,
@@ -245,7 +248,16 @@ class PvMonitorRoofCard extends HTMLElement {
     const pvPct = total != null && kwp > 0 ? Math.max(0, Math.min(100, total / (kwp * 1000) * 100)) : null;
     const kwpText = `der ${kwp.toLocaleString("de-DE", { maximumFractionDigits: 2 })} kWp`;
     const batteryEntity = this._config.battery_entity;
-    const bars = (batteryEntity ? this._bar("Batterie", this._percent(batteryEntity), "Ladestand", t.store, t) : "")
+    // Doc 155 §21: with battery power the battery bar says what the battery does right now
+    // ("lädt" green, "entlädt" blue); below GRID_DEADBAND it stays "Ladestand"
+    let bSub = "Ladestand", bSubColor = "";
+    if (batteryEntity && this._battery()) {
+      const p = (e) => Math.max(0, this._power(e) ?? 0);
+      const ch = p(this._config.battery_charge_entity), dis = p(this._config.battery_discharge_entity);
+      if (ch >= GRID_DEADBAND && ch >= dis) [bSub, bSubColor] = [`lädt ${fmt(ch)}`, t.store];
+      else if (dis >= GRID_DEADBAND) [bSub, bSubColor] = [`entlädt ${fmt(dis)}`, t.batt];
+    }
+    const bars = (batteryEntity ? this._bar("Batterie", this._percent(batteryEntity), bSub, t.store, t, bSubColor) : "")
       + this._bar("PV", pvPct, kwpText, t.accent, t)
       + this._extras().map((b) => this._bar(b.name || this._hass.states[b.entity]?.attributes?.friendly_name || b.entity, this._percent(b.entity), b.sub || "", b.color || t.store, t)).join("");
     const nBars = (batteryEntity ? 2 : 1) + this._extras().length;

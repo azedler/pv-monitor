@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.11.17 (07.12.2026)
+
+- Roof card (Doc 155 §21): with `battery_entity` and
+  `battery_charge_entity` / `battery_discharge_entity` the line below the
+  battery bar shows what the battery does right now: "lädt 1,2 kW" in green
+  or "entlädt 405 W" in blue in place of "Ladestand"; below 50 W it stays
+  "Ladestand". No new line, the card keeps its height.
+- Without the battery power options the card is byte-identical to 0.11.16
+  (HTML and images compared).
+
 ## 0.11.16 (06.12.2026)
 
 - Roof card (Doc 155 §18): new options `grid_import_today_entity` /

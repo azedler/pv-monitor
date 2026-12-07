@@ -99,6 +99,10 @@ def test_card_source():
     # Doc 155 §18: today's grid energy below the bar, parts only from two on, its CSS only when shown
     assert 'heute bezogen' in js and '`eingespeist ${this._energy(exp)}`' in js and "parts.length >= 2 ? partsLine" in js
     assert "!!gridBar && this._daily()" in js and "${daily ? `" in js
+    # Doc 155 §21: battery bar says "lädt" / "entlädt" with the battery power options, else "Ladestand"
+    assert 'let bSub = "Ladestand", bSubColor = "";' in js and "if (batteryEntity && this._battery())" in js
+    assert "[`lädt ${fmt(ch)}`, t.store]" in js and "[`entlädt ${fmt(dis)}`, t.batt]" in js
+    assert '<span class="bar-sub"${subColor ? ` style="color:${subColor}"` : ""}>' in js
     # Doc 155 §15: grid_head: false leaves out the head value only
     assert 'if (this._config.grid_head !== false) vals += `<div class="val grid-' in js
     # Doc 155 §13: feed-in yellow, battery discharge blue
