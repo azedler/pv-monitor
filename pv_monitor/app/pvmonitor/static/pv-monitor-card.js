@@ -31,6 +31,14 @@
 // in place of "Ladestand"; below 50 W it stays "Ladestand".
 // Since 0.11.18 (Doc 155 §25): `share_line: false` leaves out the line of
 // battery and grid parts below the centre bar.
+// Since 0.11.19 (Doc 155 §27): `co2_forecast_entity` (attribute
+// `co2_forecast_attribute`, default raw_forecast: [{start, end, value}] in
+// g/kWh) adds a last line "Strom im Netz · 48 h": a band of the forecast,
+// coloured without steps on fixed anchors `co2_scale` (default [150, 300, 450]:
+// green, yellow, red), a "jetzt" mark, day and hour marks, the value now and
+// the best hour ahead. Without a forecast interval for now the line is left out.
+// `today_unit: kwh` shows both of today's grid values in kWh (below 1 kWh with
+// two decimals).
 // Without these options the card looks exactly as before.
 
 // the add-on registers this file with ?v=<add-on version>; no second copy of the number
@@ -50,9 +58,12 @@ const GRID_MAX = 12000; // W: default end of the centre bar's scale on each side
 })();
 
 const THEMES = {
-  dark: { text: "#EEF1F7", muted: "#9AA6C2", accent: "#F5B342", roof: "#1B2440", ridge: "#3A4870", cell: "#0B1020", pill: "#0B1020", lo: [52, 46, 40], hi: [245, 179, 66], none: "#2A3350", store: "#4CC38A", feed: "#F2C94C", draw: "#F08A5D", batt: "#5AA9F0" },
-  light: { text: "#141A2E", muted: "#5A6683", accent: "#9A6200", roof: "#E6E9F1", ridge: "#B9C2D6", cell: "#FFFFFF", pill: "#FFFFFF", lo: [232, 226, 214], hi: [242, 169, 59], none: "#D5DAE5", store: "#2FB277", feed: "#B08900", draw: "#C9541E", batt: "#2D74C4" },
+  dark: { text: "#EEF1F7", muted: "#9AA6C2", accent: "#F5B342", roof: "#1B2440", ridge: "#3A4870", cell: "#0B1020", pill: "#0B1020", lo: [52, 46, 40], hi: [245, 179, 66], none: "#2A3350", store: "#4CC38A", feed: "#F2C94C", draw: "#F08A5D", batt: "#5AA9F0", red: "#E5534B" },
+  light: { text: "#141A2E", muted: "#5A6683", accent: "#9A6200", roof: "#E6E9F1", ridge: "#B9C2D6", cell: "#FFFFFF", pill: "#FFFFFF", lo: [232, 226, 214], hi: [242, 169, 59], none: "#D5DAE5", store: "#2FB277", feed: "#B08900", draw: "#C9541E", batt: "#2D74C4", red: "#C8372D" },
 };
+const CO2_SCALE = [150, 300, 450]; // g/kWh: green up to the first, yellow at the second, red from the third
+const rgb = (hex) => [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16));
+const weekday = (d) => d.toLocaleDateString("de-DE", { weekday: "short" }).replace(".", "");
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmt = (w) => (w == null ? "–" : Math.abs(w) >= 1000 ? `${(w / 1000).toLocaleString("de-DE", { maximumFractionDigits: 1, minimumFractionDigits: 1 })} kW` : `${Math.round(w).toLocaleString("de-DE")} W`);
@@ -74,8 +85,11 @@ class PvMonitorRoofCard extends HTMLElement {
     // grid_head: false hides the value in the head);
     // battery_charge_entity / battery_discharge_entity: battery power (W or kW, >= 0) stacked in that bar;
     // grid_import_today_entity / grid_export_today_entity: today's grid energy shown below that bar;
-    // share_line: false leaves out the line of battery and grid parts below that bar
-    return { entity: "sensor.pv_monitor_anlage", battery_entity: "", roof: true, open_button: true, extra_bars: [], values: [], grid_entity: "", grid_head: true, grid_bar: true, grid_max: GRID_MAX, battery_charge_entity: "", battery_discharge_entity: "", grid_import_today_entity: "", grid_export_today_entity: "", share_line: true };
+    // share_line: false leaves out the line of battery and grid parts below that bar;
+    // today_unit: kwh shows both of today's values in kWh;
+    // co2_forecast_entity: a sensor whose attribute (co2_forecast_attribute) holds [{start, end, value}]
+    // in g/kWh, shown as a band in the last line, coloured on the anchors co2_scale
+    return { entity: "sensor.pv_monitor_anlage", battery_entity: "", roof: true, open_button: true, extra_bars: [], values: [], grid_entity: "", grid_head: true, grid_bar: true, grid_max: GRID_MAX, battery_charge_entity: "", battery_discharge_entity: "", grid_import_today_entity: "", grid_export_today_entity: "", share_line: true, today_unit: "", co2_forecast_entity: "", co2_forecast_attribute: "raw_forecast", co2_scale: CO2_SCALE };
   }
 
   _list(key) {
@@ -127,7 +141,7 @@ class PvMonitorRoofCard extends HTMLElement {
     const strings = layout?.attributes?.strings || [];
     // redraw only when something on the card changes
     const battery = this._config.battery_entity;
-    const key = JSON.stringify([this._width || 0, layout?.state, layout?.attributes?.panel, hass.themes?.darkMode, strings.map((s) => hass.states[s.power_entity]?.state), battery || null, battery ? hass.states[battery]?.state : null, this._extras().map((b) => hass.states[b.entity]?.state), this._list("values").map((b) => hass.states[b.entity]?.state), this._config.grid_entity ? hass.states[this._config.grid_entity]?.state : null, ...[this._config.battery_charge_entity, this._config.battery_discharge_entity].map((e) => (e ? hass.states[e]?.state : null)), ...(this._daily() ? [this._config.grid_import_today_entity, this._config.grid_export_today_entity].map((e) => (e ? hass.states[e]?.state : null)) : [])]);
+    const key = JSON.stringify([this._width || 0, layout?.state, layout?.attributes?.panel, hass.themes?.darkMode, strings.map((s) => hass.states[s.power_entity]?.state), battery || null, battery ? hass.states[battery]?.state : null, this._extras().map((b) => hass.states[b.entity]?.state), this._list("values").map((b) => hass.states[b.entity]?.state), this._config.grid_entity ? hass.states[this._config.grid_entity]?.state : null, ...[this._config.battery_charge_entity, this._config.battery_discharge_entity].map((e) => (e ? hass.states[e]?.state : null)), ...(this._daily() ? [this._config.grid_import_today_entity, this._config.grid_export_today_entity].map((e) => (e ? hass.states[e]?.state : null)) : []), ...(this._config.co2_forecast_entity ? [hass.states[this._config.co2_forecast_entity]?.last_updated, Math.floor(Date.now() / 300000)] : [])]);
     if (key === this._key) return;
     this._key = key;
     this._render(layout);
@@ -223,6 +237,11 @@ class PvMonitorRoofCard extends HTMLElement {
     const st = this._hass.states[entityId];
     const v = st ? Number.parseFloat(st.state) * ({ Wh: 1, kWh: 1000, MWh: 1e6 }[st.attributes?.unit_of_measurement] ?? 1000) : Number.NaN;
     if (!Number.isFinite(v)) return "–";
+    // Doc 155 §27.1: today_unit: kwh keeps both values in kWh, below 1 kWh with two decimals
+    if (this._config.today_unit === "kwh") {
+      const d = Math.abs(v) < 1000 ? 2 : 1;
+      return `${(v / 1000).toLocaleString("de-DE", { minimumFractionDigits: d, maximumFractionDigits: d })} kWh`;
+    }
     return Math.abs(v) < 1000 ? `${Math.round(v).toLocaleString("de-DE")} Wh` : `${(v / 1000).toLocaleString("de-DE", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} kWh`;
   }
 
@@ -231,6 +250,51 @@ class PvMonitorRoofCard extends HTMLElement {
     const imp = this._config.grid_import_today_entity, exp = this._config.grid_export_today_entity;
     const narrow = (this._width || 556) - 40 < 320;
     return `<div class="gday"><span style="color:${t.draw}">${imp ? `${narrow ? "bezogen" : "heute bezogen"} ${this._energy(imp)}` : ""}</span><span style="color:${t.feed}">${exp ? `eingespeist ${this._energy(exp)}` : ""}</span></div>`;
+  }
+
+  // colour of a CO2 value without steps between the anchors green / yellow / red (Doc 155 §27.2 F1)
+  _co2Color(v, t) {
+    const s = Array.isArray(this._config.co2_scale) && this._config.co2_scale.length === 3 && this._config.co2_scale.every(Number.isFinite) ? this._config.co2_scale : CO2_SCALE;
+    const [g, y, r] = [t.store, t.feed, t.red].map(rgb);
+    if (v <= s[0]) return mix(g, g, 0);
+    if (v >= s[2]) return mix(r, r, 0);
+    return v <= s[1] ? mix(g, y, (v - s[0]) / (s[1] - s[0])) : mix(y, r, (v - s[1]) / (s[2] - s[1]));
+  }
+
+  // last line (Doc 155 §27): CO2 forecast of the grid as a band over the next 48 h; without an
+  // interval for now the line is left out, nothing is made up
+  _co2Line(t) {
+    const st = this._hass.states[this._config.co2_forecast_entity];
+    const raw = st?.attributes?.[this._config.co2_forecast_attribute || "raw_forecast"];
+    if (!Array.isArray(raw)) return "";
+    const now = Date.now();
+    // up to two hours back, so the "jetzt" mark stands clear of the band's left end
+    const list = raw.map((e) => ({ a: Date.parse(e?.start), b: Date.parse(e?.end), v: Number(e?.value) }))
+      .filter((e) => Number.isFinite(e.a) && Number.isFinite(e.b) && Number.isFinite(e.v) && e.b > e.a && e.b > now - 2 * 3600000 && e.a < now + 48 * 3600000)
+      .sort((p, q) => p.a - q.a);
+    const cur = list.find((e) => e.a <= now && now < e.b);
+    if (!cur) return "";
+    const from = list[0].a, to = list[list.length - 1].b, span = to - from;
+    const pos = (x) => ((x - from) / span * 100).toFixed(2);
+    const band = list.map((e) => `<i style="left:${pos(e.a)}%;width:${(Number(pos(e.b)) - Number(pos(e.a)) + 0.05).toFixed(2)}%;background:${this._co2Color(e.v, t)}"></i>`).join("");
+    // day and hour marks at 00 and 12 o'clock, not too close to either end
+    const marks = [];
+    const m = new Date(from); m.setMinutes(0, 0, 0); m.setHours(m.getHours() < 12 ? 12 : 24);
+    for (; m.getTime() < to; m.setHours(m.getHours() + 12)) {
+      const p = (m.getTime() - from) / span * 100;
+      if (p > 6 && p < 94) marks.push(`<span style="left:${p.toFixed(2)}%">${weekday(m)} ${String(m.getHours()).padStart(2, "0")}</span>`);
+    }
+    const narrow = (this._width || 556) - 40 < 320;
+    const best = list.filter((e) => e.a >= cur.a).reduce((x, e) => (e.v < x.v ? e : x), cur);
+    const pct = Math.round((best.v - cur.v) / cur.v * 100);
+    const bd = new Date(best.a);
+    const bestText = best === cur || best.v > cur.v * 0.9 ? "jetzt schon günstig"
+      : narrow ? `best ${weekday(bd)} ${bd.getHours()} · −${Math.abs(pct)} %`
+        : `am besten ${weekday(bd)} ${bd.getHours()} Uhr · ${Math.round(best.v)} g (−${Math.abs(pct)} %)`;
+    const nowColor = this._co2Color(cur.v, t);
+    return `<div class="co2"><div class="co2-head"><span class="k">Strom im Netz · 48 h</span><span class="co2-v"><span style="color:${nowColor}">jetzt ${Math.round(cur.v)} g</span><span class="co2-best">${bestText}</span></span></div>
+      <div class="co2bar"><div class="co2track" role="img" aria-label="CO2 im Netz, jetzt ${Math.round(cur.v)} g/kWh, ${esc(bestText)}">${band}</div><b class="co2now" style="left:${pos(now)}%"></b></div>
+      <div class="co2marks">${marks.join("")}</div></div>`;
   }
 
   _render(layout) {
@@ -340,13 +404,14 @@ class PvMonitorRoofCard extends HTMLElement {
     }
     const aria = `Dach von oben: ${strings.map((s) => `${s.name} ${fmt(s.w)}`).join(", ")}`;
     const panel = a.panel;
-    this.shadowRoot.innerHTML = `${this._style(t, !!gridBar, !!gridBar && this._battery(), !!gridBar && this._daily())}<ha-card><div class="wrap">
+    const co2 = this._config.co2_forecast_entity ? this._co2Line(t) : "";
+    this.shadowRoot.innerHTML = `${this._style(t, !!gridBar, !!gridBar && this._battery(), !!gridBar && this._daily(), !!co2)}<ha-card><div class="wrap">
       <div class="head"><div class="sum"><span class="k" title="Summe der Strings vor dem Wechselrichter (Gleichstrom). Die Einspeiseleistung (AC) liegt um den Wechselrichterverlust niedriger.">PV-Anlage · jetzt · DC</span><span class="total num">${fmt(total)}</span></div>
         ${valsHtml}${panel && showOpen ? `<button type="button" class="open">PV Monitor öffnen</button>` : ""}</div>
       <div class="bars${barsClass}">${bars}</div>${gridBar}${showRoof ? `
       <svg viewBox="0 0 ${W} ${H.toFixed(0)}" role="img" aria-label="${esc(aria)}">${svg}</svg>
       <div class="foot"><span class="scale"><span>0</span><i style="background:linear-gradient(90deg, ${mix(t.lo, t.hi, 0.2)}, ${mix(t.lo, t.hi, 1)})"></i><span>${top.toLocaleString("de-DE")} W/kWp</span></span>
-        <span>Farbe je String nach Leistung pro kWp</span></div>` : ""}</div></ha-card>`;
+        <span>Farbe je String nach Leistung pro kWp</span></div>` : ""}${co2}</div></ha-card>`;
     // No width from the observer (e.g. no ResizeObserver, or not laid out as a block):
     // take it from the rendered card itself and draw once more, before ever relying on 516.
     if (!this._width) {
@@ -365,7 +430,7 @@ class PvMonitorRoofCard extends HTMLElement {
     });
   }
 
-  _style(t, gridBar, battery, daily) {
+  _style(t, gridBar, battery, daily, co2) {
     return `<style>
       /* a custom element is inline by default, and a ResizeObserver reports 0 for it (Doc 145 H5) */
       :host { display: block; }
@@ -418,7 +483,20 @@ class PvMonitorRoofCard extends HTMLElement {
       .gparts span { white-space: nowrap; }` : ""}${daily ? `
       /* today's grid energy below the centre bar (Doc 155 §18) */
       .gday { display: flex; justify-content: space-between; gap: 2px 12px; font-size: 13px; font-weight: 600; }
-      .gday span { white-space: nowrap; }` : ""}
+      .gday span { white-space: nowrap; }` : ""}${co2 ? `
+      /* CO2 forecast band as the last line (Doc 155 §27), as high as the bars above */
+      .co2 { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+      .co2-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 2px 12px; }
+      .co2-head .k { white-space: nowrap; }
+      .co2-v { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px 10px; font-size: 13px; font-weight: 600; }
+      .co2-v span { white-space: nowrap; }
+      .co2-best { color: ${t.muted}; font-weight: 500; }
+      .co2track { position: relative; height: 10px; border-radius: 999px; overflow: hidden; background: rgba(128, 128, 128, 0.16); }
+      .co2track i { position: absolute; top: 0; bottom: 0; }
+      .co2bar { position: relative; }
+      .co2now { position: absolute; top: -3px; bottom: -3px; width: 3px; margin-left: -1.5px; border-radius: 2px; background: ${t.text}; box-shadow: 0 0 0 1px ${t.cell}; }
+      .co2marks { position: relative; height: 14px; font-size: 12px; color: ${t.muted}; }
+      .co2marks span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }` : ""}
     </style>`;
   }
 }

@@ -78,7 +78,7 @@ def test_card_source():
     assert ":host { display: block; }" in js
     assert 'querySelector("ha-card")?.getBoundingClientRect().width' in js
     # Doc 153 A8: roof, open_button and extra_bars, all named in the stub config
-    assert "roof: true, open_button: true, extra_bars: [], values: [], grid_entity: \"\", grid_head: true, grid_bar: true, grid_max: GRID_MAX, battery_charge_entity: \"\", battery_discharge_entity: \"\", grid_import_today_entity: \"\", grid_export_today_entity: \"\", share_line: true" in js
+    assert "roof: true, open_button: true, extra_bars: [], values: [], grid_entity: \"\", grid_head: true, grid_bar: true, grid_max: GRID_MAX, battery_charge_entity: \"\", battery_discharge_entity: \"\", grid_import_today_entity: \"\", grid_export_today_entity: \"\", share_line: true, today_unit: \"\", co2_forecast_entity: \"\", co2_forecast_attribute: \"raw_forecast\", co2_scale: CO2_SCALE" in js
     # Doc 155 §13: battery stacked in the centre bar (charge green then feed-in yellow to the right,
     # discharge blue then grid draw orange to the left), parts below 50 W not drawn, one scale per side,
     # a line of the visible parts; its CSS only with the battery options; battery states redraw the card
@@ -106,6 +106,15 @@ def test_card_source():
     # Doc 155 §25: share_line: false leaves out the line of parts, with and without daily values
     assert 'const share = this._config.share_line !== false;' in js
     assert 'share && parts.length >= 2 ? partsLine' in js and 'share && parts.length ? `${partsLine}</div>`' in js
+    # Doc 155 §27: CO2 band as the last line, colours without steps on fixed anchors, nothing without
+    # an interval for now, its CSS only when shown, the forecast redraws the card
+    assert "const CO2_SCALE = [150, 300, 450];" in js and "if (!cur) return \"\";" in js
+    assert "mix(g, y, (v - s[0]) / (s[1] - s[0])) : mix(y, r, (v - s[1]) / (s[2] - s[1]))" in js
+    assert '"jetzt schon günstig"' in js and "best.v > cur.v * 0.9" in js and "Strom im Netz · 48 h" in js
+    assert "${co2}</div></ha-card>" in js and "${co2 ? `" in js
+    assert "hass.states[this._config.co2_forecast_entity]?.last_updated" in js
+    # Doc 155 §27.1: today_unit: kwh, below 1 kWh two decimals
+    assert 'if (this._config.today_unit === "kwh")' in js and "Math.abs(v) < 1000 ? 2 : 1" in js
     # Doc 155 §15: grid_head: false leaves out the head value only
     assert 'if (this._config.grid_head !== false) vals += `<div class="val grid-' in js
     # Doc 155 §13: feed-in yellow, battery discharge blue

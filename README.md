@@ -44,6 +44,10 @@ battery_discharge_entity: sensor.example_battery_discharge_power  # since 0.11.1
 grid_import_today_entity: sensor.example_grid_import_today        # since 0.11.16: Wh, kWh or MWh
 grid_export_today_entity: sensor.example_grid_export_today        # since 0.11.16: Wh, kWh or MWh
 share_line: false    # since 0.11.18: leave out the line of parts below the grid bar (default true)
+today_unit: kwh      # since 0.11.19: both of today's grid values in kWh
+co2_forecast_entity: sensor.example_co2_forecast  # since 0.11.19: attribute with [{start, end, value}] in g/kWh
+co2_forecast_attribute: raw_forecast              # since 0.11.19 (default raw_forecast)
+co2_scale: [150, 300, 450]                        # since 0.11.19: green / yellow / red anchors in g/kWh
 ```
 
 `grid_entity` adds one head value: "Einspeisung" in green or "Bezug" in orange
@@ -63,7 +67,18 @@ parts are visible.
 Since 0.11.17, with `battery_entity` and the battery power options, the battery
 bar says "lädt 1,2 kW" in green or "entlädt 405 W" in blue in place of
 "Ladestand" (below 50 W it stays "Ladestand"). Since 0.11.18 `share_line: false`
-leaves out the line of battery and grid parts below the bar.
+leaves out the line of battery and grid parts below the bar. Since 0.11.19
+`today_unit: kwh` shows both of today's values in kWh (below 1 kWh with two
+decimals, e.g. "eingespeist 0,05 kWh").
+
+Since 0.11.19 `co2_forecast_entity` adds a last line "Strom im Netz · 48 h":
+a band of the forecast from two hours back up to 48 hours ahead, one part per
+interval, coloured without steps between fixed anchors (`co2_scale`, default
+150 green, 300 yellow, 450 red g/kWh; not relative to the window, so small
+differences look small), a "jetzt" mark, marks at 00 and 12 o'clock, the value
+now and the best hour ahead ("am besten Mi 13 Uhr · 262 g (−21 %)", on a narrow
+card "best Mi 13 · −21 %"; less than 10 % below now: "jetzt schon günstig").
+Without a forecast interval for now the line is left out.
 
 `values` take the entity's unit; energy in Wh from 1.000 on is shown as kWh
 with one decimal. On a narrow card they wrap below the total.

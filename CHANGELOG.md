@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.11.19 (08.12.2026)
+
+- Roof card (Doc 155 §27): new option `co2_forecast_entity` (with
+  `co2_forecast_attribute`, default `raw_forecast`, and `co2_scale`, default
+  `[150, 300, 450]`): a last line "Strom im Netz · 48 h" with a band of the grid's
+  CO2 forecast, coloured without steps on fixed anchors (green, yellow, red), a
+  "jetzt" mark, day and hour marks, the value now and the best hour ahead with
+  its distance in percent. Without a forecast interval for now the line is left
+  out.
+- Roof card (Doc 155 §27.1): new option `today_unit: kwh` shows both of today's
+  grid values in kWh, below 1 kWh with two decimals.
+- Without the new options the card is byte-identical to 0.11.18 (HTML and
+  images compared).
+
 ## 0.11.18 (07.12.2026)
 
 - Roof card (Doc 155 §25): new option `share_line: false` leaves out the line
