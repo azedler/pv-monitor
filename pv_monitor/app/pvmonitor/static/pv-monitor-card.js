@@ -39,6 +39,8 @@
 // the best hour ahead. Without a forecast interval for now the line is left out.
 // `today_unit: kwh` shows both of today's grid values in kWh (below 1 kWh with
 // two decimals).
+// Since 0.11.20 (Doc 155 §31): the hour of the low point has a ring in the band
+// and its value below it; the short head keeps the value ("best Do 4 · 266 g").
 // Without these options the card looks exactly as before.
 
 // the add-on registers this file with ?v=<add-on version>; no second copy of the number
@@ -276,21 +278,35 @@ class PvMonitorRoofCard extends HTMLElement {
     if (!cur) return "";
     const from = list[0].a, to = list[list.length - 1].b, span = to - from;
     const pos = (x) => ((x - from) / span * 100).toFixed(2);
-    const band = list.map((e) => `<i style="left:${pos(e.a)}%;width:${(Number(pos(e.b)) - Number(pos(e.a)) + 0.05).toFixed(2)}%;background:${this._co2Color(e.v, t)}"></i>`).join("");
+    const narrow = (this._width || 556) - 40 < 320;
+    const best = list.filter((e) => e.a >= cur.a).reduce((x, e) => (e.v < x.v ? e : x), cur);
+    const cheap = best === cur || best.v > cur.v * 0.9;
+    const pct = Math.round((best.v - cur.v) / cur.v * 100);
+    const bd = new Date(best.a);
+    // Doc 155 §31 T2: the short form keeps the value of the low point, the percentage goes
+    const bestText = cheap ? "jetzt schon günstig"
+      : narrow ? `best ${weekday(bd)} ${bd.getHours()} · ${Math.round(best.v)} g`
+        : `am besten ${weekday(bd)} ${bd.getHours()} Uhr · ${Math.round(best.v)} g (−${Math.abs(pct)} %)`;
+    // Doc 155 §31 T1: the hour of the low point gets a ring in the card colour
+    const band = list.map((e) => `<i${!cheap && e === best ? ` class="co2low"` : ""} style="left:${pos(e.a)}%;width:${(Number(pos(e.b)) - Number(pos(e.a)) + 0.05).toFixed(2)}%;background:${this._co2Color(e.v, t)}"></i>`).join("");
+    // its value in the mark line, kept inside the card; a day mark too close to it gives way
+    const W = Math.max(1, (this._width || 556) - 40);
+    let low = "", lowPx = null, lowW = 0;
+    if (!cheap) {
+      const text = `${Math.round(best.v)} g`;
+      lowW = text.length * 7 + 4;
+      lowPx = Math.max(lowW / 2, Math.min(W - lowW / 2, ((best.a + best.b) / 2 - from) / span * W));
+      low = `<span class="co2lowv" style="left:${(lowPx / W * 100).toFixed(2)}%;color:${this._co2Color(best.v, t)}">${text}</span>`;
+    }
     // day and hour marks at 00 and 12 o'clock, not too close to either end
     const marks = [];
     const m = new Date(from); m.setMinutes(0, 0, 0); m.setHours(m.getHours() < 12 ? 12 : 24);
     for (; m.getTime() < to; m.setHours(m.getHours() + 12)) {
       const p = (m.getTime() - from) / span * 100;
-      if (p > 6 && p < 94) marks.push(`<span style="left:${p.toFixed(2)}%">${weekday(m)} ${String(m.getHours()).padStart(2, "0")}</span>`);
+      const clash = lowPx != null && Math.abs(p / 100 * W - lowPx) < lowW / 2 + 22;
+      if (p > 6 && p < 94 && !clash) marks.push(`<span style="left:${p.toFixed(2)}%">${weekday(m)} ${String(m.getHours()).padStart(2, "0")}</span>`);
     }
-    const narrow = (this._width || 556) - 40 < 320;
-    const best = list.filter((e) => e.a >= cur.a).reduce((x, e) => (e.v < x.v ? e : x), cur);
-    const pct = Math.round((best.v - cur.v) / cur.v * 100);
-    const bd = new Date(best.a);
-    const bestText = best === cur || best.v > cur.v * 0.9 ? "jetzt schon günstig"
-      : narrow ? `best ${weekday(bd)} ${bd.getHours()} · −${Math.abs(pct)} %`
-        : `am besten ${weekday(bd)} ${bd.getHours()} Uhr · ${Math.round(best.v)} g (−${Math.abs(pct)} %)`;
+    if (low) marks.push(low);
     const nowColor = this._co2Color(cur.v, t);
     return `<div class="co2"><div class="co2-head"><span class="k">Strom im Netz · 48 h</span><span class="co2-v"><span style="color:${nowColor}">jetzt ${Math.round(cur.v)} g</span><span class="co2-best">${bestText}</span></span></div>
       <div class="co2bar"><div class="co2track" role="img" aria-label="CO2 im Netz, jetzt ${Math.round(cur.v)} g/kWh, ${esc(bestText)}">${band}</div><b class="co2now" style="left:${pos(now)}%"></b></div>
@@ -496,7 +512,10 @@ class PvMonitorRoofCard extends HTMLElement {
       .co2bar { position: relative; }
       .co2now { position: absolute; top: -3px; bottom: -3px; width: 3px; margin-left: -1.5px; border-radius: 2px; background: ${t.text}; box-shadow: 0 0 0 1px ${t.cell}; }
       .co2marks { position: relative; height: 14px; font-size: 12px; color: ${t.muted}; }
-      .co2marks span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }` : ""}
+      .co2marks span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
+      /* low point (Doc 155 §31): a ring in the card colour around its hour, its value below */
+      .co2track i.co2low { box-shadow: inset 0 0 0 2px ${t.cell}; }
+      .co2marks .co2lowv { font-weight: 700; }` : ""}
     </style>`;
   }
 }

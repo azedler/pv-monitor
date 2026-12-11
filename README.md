@@ -78,7 +78,10 @@ interval, coloured without steps between fixed anchors (`co2_scale`, default
 differences look small), a "jetzt" mark, marks at 00 and 12 o'clock, the value
 now and the best hour ahead ("am besten Mi 13 Uhr · 262 g (−21 %)", on a narrow
 card "best Mi 13 · −21 %"; less than 10 % below now: "jetzt schon günstig").
-Without a forecast interval for now the line is left out.
+Without a forecast interval for now the line is left out. Since 0.11.20 the hour
+of the low point has a ring in the band and its value ("266 g") below it, in its
+colour; a day mark too close to it gives way. The narrow head keeps the value
+("best Do 4 · 266 g") in place of the percentage.
 
 `values` take the entity's unit; energy in Wh from 1.000 on is shown as kWh
 with one decimal. On a narrow card they wrap below the total.

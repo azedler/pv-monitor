@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.11.20 (11.12.2026)
+
+- Roof card (Doc 155 §31): the CO2 band marks the hour of the low point with a
+  ring in the card colour and shows its value below it in its colour, kept
+  inside the card; a day mark too close to it gives way. The narrow head keeps
+  the value: "best Do 4 · 266 g" (no percentage). With "jetzt schon günstig"
+  there is no low-point mark. The card keeps its height.
+- Without the CO2 options the card is byte-identical to 0.11.19 (HTML and
+  images compared).
+
 ## 0.11.19 (08.12.2026)
 
 - Roof card (Doc 155 §27): new option `co2_forecast_entity` (with

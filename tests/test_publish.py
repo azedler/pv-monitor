@@ -113,6 +113,11 @@ def test_card_source():
     assert '"jetzt schon günstig"' in js and "best.v > cur.v * 0.9" in js and "Strom im Netz · 48 h" in js
     assert "${co2}</div></ha-card>" in js and "${co2 ? `" in js
     assert "hass.states[this._config.co2_forecast_entity]?.last_updated" in js
+    # Doc 155 §31: ring and value at the low point, kept inside the card, a clashing day mark gives way;
+    # the short head keeps the value; none of it when it is cheap already
+    assert '`best ${weekday(bd)} ${bd.getHours()} · ${Math.round(best.v)} g`' in js
+    assert '!cheap && e === best ? ` class="co2low"`' in js and 'class="co2lowv"' in js
+    assert "Math.max(lowW / 2, Math.min(W - lowW / 2," in js and "&& !clash) marks.push(" in js
     # Doc 155 §27.1: today_unit: kwh, below 1 kWh two decimals
     assert 'if (this._config.today_unit === "kwh")' in js and "Math.abs(v) < 1000 ? 2 : 1" in js
     # Doc 155 §15: grid_head: false leaves out the head value only
