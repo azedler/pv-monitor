@@ -83,6 +83,13 @@ of the low point has a ring in the band and its value ("266 g") below it, in its
 colour; a day mark too close to it gives way. The narrow head keeps the value
 ("best Do 4 · 266 g") in place of the percentage.
 
+Since 0.11.21 `balance: true` (with the battery power options) names the house
+balance in the bar's head in place of the grid alone: grid plus battery, i.e. PV
+minus consumption, as "Überschuss" (green), "Bedarf" (orange) or below 50 W
+"Ausgeglichen"; the bar ends read "Bedarf" / "Überschuss". The stacked bar stays
+as it is. `battery_charge_today_entity` adds "heute gespeichert" in green
+between today's grid values.
+
 `values` take the entity's unit; energy in Wh from 1.000 on is shown as kWh
 with one decimal. On a narrow card they wrap below the total.
 

@@ -78,7 +78,7 @@ def test_card_source():
     assert ":host { display: block; }" in js
     assert 'querySelector("ha-card")?.getBoundingClientRect().width' in js
     # Doc 153 A8: roof, open_button and extra_bars, all named in the stub config
-    assert "roof: true, open_button: true, extra_bars: [], values: [], grid_entity: \"\", grid_head: true, grid_bar: true, grid_max: GRID_MAX, battery_charge_entity: \"\", battery_discharge_entity: \"\", grid_import_today_entity: \"\", grid_export_today_entity: \"\", share_line: true, today_unit: \"\", co2_forecast_entity: \"\", co2_forecast_attribute: \"raw_forecast\", co2_scale: CO2_SCALE" in js
+    assert "roof: true, open_button: true, extra_bars: [], values: [], grid_entity: \"\", grid_head: true, grid_bar: true, grid_max: GRID_MAX, battery_charge_entity: \"\", battery_discharge_entity: \"\", grid_import_today_entity: \"\", grid_export_today_entity: \"\", share_line: true, today_unit: \"\", co2_forecast_entity: \"\", co2_forecast_attribute: \"raw_forecast\", co2_scale: CO2_SCALE, balance: false, battery_charge_today_entity: \"\"" in js
     # Doc 155 §13: battery stacked in the centre bar (charge green then feed-in yellow to the right,
     # discharge blue then grid draw orange to the left), parts below 50 W not drawn, one scale per side,
     # a line of the visible parts; its CSS only with the battery options; battery states redraw the card
@@ -92,10 +92,10 @@ def test_card_source():
     assert "const GRID_MAX = 12000;" in js and 'if (this._config.grid_bar !== false) gridBar = this._gridBar(' in js
     assert "${gridBar ? `" in js and "</div>${gridBar}${showRoof ?" in js
     assert "Math.min(1, Math.abs(g) / max) * 50" in js and "Math.abs(g) > max" in js
-    assert '<span>Bezug</span><span>Einspeisung</span>' in js and 'dir === "feed" ? "left" : "right"' in js
+    assert '<span>${bal ? "Bedarf" : "Bezug"}</span><span>${bal ? "Überschuss" : "Einspeisung"}</span>' in js and 'dir === "feed" ? "left" : "right"' in js
     # Doc 155 §9: grid flow named and coloured by direction, amount without sign, its state redraws the card
     assert "const GRID_DEADBAND = 50;" in js and 'feed: "Einspeisung", draw: "Bezug"' in js and '|| "Netz"' in js
-    assert "fmt(g == null ? null : Math.abs(g))" in js and "hass.states[this._config.grid_entity]?.state" in js
+    assert "fmt(value == null ? null : Math.abs(value))" in js and "hass.states[this._config.grid_entity]?.state" in js
     # Doc 155 §18: today's grid energy below the bar, parts only from two on, its CSS only when shown
     assert 'heute bezogen' in js and '`eingespeist ${this._energy(exp)}`' in js and "parts.length >= 2 ? partsLine" in js
     assert "!!gridBar && this._daily()" in js and "${daily ? `" in js
@@ -118,6 +118,13 @@ def test_card_source():
     assert '`best ${weekday(bd)} ${bd.getHours()} · ${Math.round(best.v)} g`' in js
     assert '!cheap && e === best ? ` class="co2low"`' in js and 'class="co2lowv"' in js
     assert "Math.max(lowW / 2, Math.min(W - lowW / 2," in js and "&& !clash) marks.push(" in js
+    # Doc 155 §36: balance: true names the house balance (grid plus battery), only with the battery
+    # options; the stacked bar is unchanged; today's battery charge sits between the grid values
+    assert 'return this._config.balance === true && this._battery();' in js
+    assert "return g + p(this._config.battery_charge_entity) - p(this._config.battery_discharge_entity);" in js
+    assert '{ feed: "Überschuss", draw: "Bedarf" }[vdir] || "Ausgeglichen"' in js
+    assert "this._gridBar(g, dir, name, color, t, value)" in js and '`${bal ? "Hausbilanz" : "Netz"}: ${name}`' in js
+    assert '${narrow ? "gespeichert" : "heute gespeichert"} ${this._energy(stored)}' in js and "</span>${mid}<span" in js
     # Doc 155 §27.1: today_unit: kwh, below 1 kWh two decimals
     assert 'if (this._config.today_unit === "kwh")' in js and "Math.abs(v) < 1000 ? 2 : 1" in js
     # Doc 155 §15: grid_head: false leaves out the head value only

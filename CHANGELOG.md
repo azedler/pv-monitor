@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.11.21 (17.12.2026)
+
+- Roof card (Doc 155 §36): new option `balance: true` (with
+  `battery_charge_entity` / `battery_discharge_entity`): the centre bar's head
+  names the house balance in place of the grid alone, i.e. grid plus battery
+  (PV minus consumption): "Überschuss 280 W" in green when the house has power
+  left (into the battery or the grid), "Bedarf 390 W" in orange when it needs
+  power (from the battery or the grid), below 50 W "Ausgeglichen". The bar ends
+  then read "Bedarf" / "Überschuss". The stacked bar itself is unchanged.
+- Roof card (Doc 155 §36): new option `battery_charge_today_entity` (Wh, kWh or
+  MWh) adds "heute gespeichert 0,58 kWh" in green between "heute bezogen" and
+  "eingespeist"; the three values wrap on a narrow card.
+- Without the new options the card is byte-identical to 0.11.20 (HTML
+  compared, ten cases).
+
 ## 0.11.20 (11.12.2026)
 
 - Roof card (Doc 155 §31): the CO2 band marks the hour of the low point with a

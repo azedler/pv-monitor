@@ -41,6 +41,11 @@
 // two decimals).
 // Since 0.11.20 (Doc 155 §31): the hour of the low point has a ring in the band
 // and its value below it; the short head keeps the value ("best Do 4 · 266 g").
+// Since 0.11.21 (Doc 155 §36): `balance: true` (with the battery power options)
+// names the house balance in place of the grid alone: grid plus battery, i.e. PV
+// minus consumption, as "Überschuss" (green), "Bedarf" (orange) or below 50 W
+// "Ausgeglichen"; the stacked bar stays. `battery_charge_today_entity` (Wh, kWh
+// or MWh) adds "heute gespeichert" in green between today's grid values.
 // Without these options the card looks exactly as before.
 
 // the add-on registers this file with ?v=<add-on version>; no second copy of the number
@@ -90,8 +95,10 @@ class PvMonitorRoofCard extends HTMLElement {
     // share_line: false leaves out the line of battery and grid parts below that bar;
     // today_unit: kwh shows both of today's values in kWh;
     // co2_forecast_entity: a sensor whose attribute (co2_forecast_attribute) holds [{start, end, value}]
-    // in g/kWh, shown as a band in the last line, coloured on the anchors co2_scale
-    return { entity: "sensor.pv_monitor_anlage", battery_entity: "", roof: true, open_button: true, extra_bars: [], values: [], grid_entity: "", grid_head: true, grid_bar: true, grid_max: GRID_MAX, battery_charge_entity: "", battery_discharge_entity: "", grid_import_today_entity: "", grid_export_today_entity: "", share_line: true, today_unit: "", co2_forecast_entity: "", co2_forecast_attribute: "raw_forecast", co2_scale: CO2_SCALE };
+    // in g/kWh, shown as a band in the last line, coloured on the anchors co2_scale;
+    // balance: true names the house balance (grid plus battery) in place of the grid alone;
+    // battery_charge_today_entity: today's battery charge energy, "heute gespeichert"
+    return { entity: "sensor.pv_monitor_anlage", battery_entity: "", roof: true, open_button: true, extra_bars: [], values: [], grid_entity: "", grid_head: true, grid_bar: true, grid_max: GRID_MAX, battery_charge_entity: "", battery_discharge_entity: "", grid_import_today_entity: "", grid_export_today_entity: "", share_line: true, today_unit: "", co2_forecast_entity: "", co2_forecast_attribute: "raw_forecast", co2_scale: CO2_SCALE, balance: false, battery_charge_today_entity: "" };
   }
 
   _list(key) {
@@ -143,7 +150,7 @@ class PvMonitorRoofCard extends HTMLElement {
     const strings = layout?.attributes?.strings || [];
     // redraw only when something on the card changes
     const battery = this._config.battery_entity;
-    const key = JSON.stringify([this._width || 0, layout?.state, layout?.attributes?.panel, hass.themes?.darkMode, strings.map((s) => hass.states[s.power_entity]?.state), battery || null, battery ? hass.states[battery]?.state : null, this._extras().map((b) => hass.states[b.entity]?.state), this._list("values").map((b) => hass.states[b.entity]?.state), this._config.grid_entity ? hass.states[this._config.grid_entity]?.state : null, ...[this._config.battery_charge_entity, this._config.battery_discharge_entity].map((e) => (e ? hass.states[e]?.state : null)), ...(this._daily() ? [this._config.grid_import_today_entity, this._config.grid_export_today_entity].map((e) => (e ? hass.states[e]?.state : null)) : []), ...(this._config.co2_forecast_entity ? [hass.states[this._config.co2_forecast_entity]?.last_updated, Math.floor(Date.now() / 300000)] : [])]);
+    const key = JSON.stringify([this._width || 0, layout?.state, layout?.attributes?.panel, hass.themes?.darkMode, strings.map((s) => hass.states[s.power_entity]?.state), battery || null, battery ? hass.states[battery]?.state : null, this._extras().map((b) => hass.states[b.entity]?.state), this._list("values").map((b) => hass.states[b.entity]?.state), this._config.grid_entity ? hass.states[this._config.grid_entity]?.state : null, ...[this._config.battery_charge_entity, this._config.battery_discharge_entity].map((e) => (e ? hass.states[e]?.state : null)), ...(this._daily() ? [this._config.grid_import_today_entity, this._config.grid_export_today_entity, ...(this._config.battery_charge_today_entity ? [this._config.battery_charge_today_entity] : [])].map((e) => (e ? hass.states[e]?.state : null)) : []), ...(this._config.co2_forecast_entity ? [hass.states[this._config.co2_forecast_entity]?.last_updated, Math.floor(Date.now() / 300000)] : [])]);
     if (key === this._key) return;
     this._key = key;
     this._render(layout);
@@ -173,11 +180,14 @@ class PvMonitorRoofCard extends HTMLElement {
 
   // centre bar for the grid (Doc 155 §11): zero in the middle, feed-in grows to the right,
   // grid draw to the left; beyond grid_max the bar ends at the edge with a small arrow
-  _gridBar(g, dir, name, color, t) {
+  // value: the amount in the head, the grid itself or with balance: true the house balance (Doc 155 §36)
+  _gridBar(g, dir, name, color, t, value = g) {
     const max = Number(this._config.grid_max) > 0 ? Number(this._config.grid_max) : GRID_MAX;
-    const now = g == null ? "" : ` aria-valuenow="${Math.round(g)}"`;
-    const head = `<div class="gbar"><div class="bar-head"><span class="k">${name}</span><span class="num bar-v" style="color:${color}">${fmt(g == null ? null : Math.abs(g))}</span></div>`;
-    const ends = `<div class="gends"><span>Bezug</span><span>Einspeisung</span></div></div>`;
+    const bal = this._balance();
+    const now = value == null ? "" : ` aria-valuenow="${Math.round(value)}"`;
+    const head = `<div class="gbar"><div class="bar-head"><span class="k">${name}</span><span class="num bar-v" style="color:${color}">${fmt(value == null ? null : Math.abs(value))}</span></div>`;
+    const ends = `<div class="gends"><span>${bal ? "Bedarf" : "Bezug"}</span><span>${bal ? "Überschuss" : "Einspeisung"}</span></div></div>`;
+    const label = `${bal ? "Hausbilanz" : "Netz"}: ${name}`;
     if (this._battery()) {
       // Doc 155 §13: stacked from the middle; right battery charge then feed-in,
       // left battery discharge then grid draw; one scale for the sum of each side
@@ -212,7 +222,7 @@ class PvMonitorRoofCard extends HTMLElement {
         ? `${this._dayLine(t)}${share && parts.length >= 2 ? partsLine : ""}</div>`
         : share && parts.length ? `${partsLine}</div>` : ends;
       return `${head}
-      <div class="gtrack" role="meter" aria-label="Netz: ${name}" aria-valuemin="${-max}" aria-valuemax="${max}"${now}>${fill}<b class="gzero"></b></div>
+      <div class="gtrack" role="meter" aria-label="${label}" aria-valuemin="${-max}" aria-valuemax="${max}"${now}>${fill}<b class="gzero"></b></div>
       ${line}`;
     }
     const moving = dir === "feed" || dir === "draw";
@@ -220,7 +230,7 @@ class PvMonitorRoofCard extends HTMLElement {
     const over = moving && Math.abs(g) > max;
     const fill = moving ? `<i class="gfill ${dir}${over ? " over" : ""}" style="${dir === "feed" ? "left" : "right"}:50%;width:${half.toFixed(1)}%;background:${color}"></i>` : "";
     return `${head}
-      <div class="gtrack" role="meter" aria-label="Netz: ${name}" aria-valuemin="${-max}" aria-valuemax="${max}"${now}>${fill}<b class="gzero"></b></div>
+      <div class="gtrack" role="meter" aria-label="${label}" aria-valuemin="${-max}" aria-valuemax="${max}"${now}>${fill}<b class="gzero"></b></div>
       ${this._daily() ? `${this._dayLine(t)}</div>` : ends}`;
   }
 
@@ -229,9 +239,21 @@ class PvMonitorRoofCard extends HTMLElement {
     return !!(this._config.battery_charge_entity || this._config.battery_discharge_entity);
   }
 
+  // house balance in place of the grid (Doc 155 §36): only with the battery power options
+  _balance() {
+    return this._config.balance === true && this._battery();
+  }
+
+  // grid (positive = feed-in) plus battery charge minus discharge = PV minus consumption
+  _houseBalance(g) {
+    if (g == null) return null;
+    const p = (e) => Math.max(0, this._power(e) ?? 0);
+    return g + p(this._config.battery_charge_entity) - p(this._config.battery_discharge_entity);
+  }
+
   // today's grid energy below the centre bar (Doc 155 §18), either option on its own is enough
   _daily() {
-    return !!(this._config.grid_import_today_entity || this._config.grid_export_today_entity);
+    return !!(this._config.grid_import_today_entity || this._config.grid_export_today_entity || this._config.battery_charge_today_entity);
   }
 
   // energy in Wh, kWh or MWh: below 1 kWh in Wh, otherwise kWh with one decimal
@@ -251,7 +273,10 @@ class PvMonitorRoofCard extends HTMLElement {
   _dayLine(t) {
     const imp = this._config.grid_import_today_entity, exp = this._config.grid_export_today_entity;
     const narrow = (this._width || 556) - 40 < 320;
-    return `<div class="gday"><span style="color:${t.draw}">${imp ? `${narrow ? "bezogen" : "heute bezogen"} ${this._energy(imp)}` : ""}</span><span style="color:${t.feed}">${exp ? `eingespeist ${this._energy(exp)}` : ""}</span></div>`;
+    // Doc 155 §36: today's battery charge in green between the two grid values
+    const stored = this._config.battery_charge_today_entity;
+    const mid = stored ? `<span style="color:${t.store}">${narrow ? "gespeichert" : "heute gespeichert"} ${this._energy(stored)}</span>` : "";
+    return `<div class="gday"><span style="color:${t.draw}">${imp ? `${narrow ? "bezogen" : "heute bezogen"} ${this._energy(imp)}` : ""}</span>${mid}<span style="color:${t.feed}">${exp ? `eingespeist ${this._energy(exp)}` : ""}</span></div>`;
   }
 
   // colour of a CO2 value without steps between the anchors green / yellow / red (Doc 155 §27.2 F1)
@@ -358,12 +383,17 @@ class PvMonitorRoofCard extends HTMLElement {
     let gridBar = "";
     if (gridEntity) {
       const g = this._power(gridEntity);
-      const dir = g == null ? null : g >= GRID_DEADBAND ? "feed" : g <= -GRID_DEADBAND ? "draw" : "even";
-      const name = { feed: "Einspeisung", draw: "Bezug" }[dir] || "Netz";
-      const color = { feed: t.feed, draw: t.draw }[dir] || t.text;
+      const side = (w) => (w == null ? null : w >= GRID_DEADBAND ? "feed" : w <= -GRID_DEADBAND ? "draw" : "even");
+      const dir = side(g);
+      // Doc 155 §36: balance: true names the house balance (grid plus battery), the bar stays
+      const bal = this._balance();
+      const value = bal ? this._houseBalance(g) : g;
+      const vdir = bal ? side(value) : dir;
+      const name = bal ? { feed: "Überschuss", draw: "Bedarf" }[vdir] || "Ausgeglichen" : { feed: "Einspeisung", draw: "Bezug" }[dir] || "Netz";
+      const color = bal ? { feed: t.store, draw: t.draw }[vdir] || t.text : { feed: t.feed, draw: t.draw }[dir] || t.text;
       // grid_head: false leaves this head value out, the centre bar keeps name and amount (Doc 155 §15)
-      if (this._config.grid_head !== false) vals += `<div class="val grid-${dir || "none"}"><span class="k">${name}</span><span class="num val-v" style="color:${color}">${fmt(g == null ? null : Math.abs(g))}</span></div>`;
-      if (this._config.grid_bar !== false) gridBar = this._gridBar(g, dir, name, color, t);
+      if (this._config.grid_head !== false) vals += `<div class="val grid-${vdir || "none"}"><span class="k">${name}</span><span class="num val-v" style="color:${color}">${fmt(value == null ? null : Math.abs(value))}</span></div>`;
+      if (this._config.grid_bar !== false) gridBar = this._gridBar(g, dir, name, color, t, value);
     }
     const valsHtml = vals ? `<div class="vals">${vals}</div>` : "";
     const top = niceTop(Math.max(1, ...strings.map((s) => s.spec || 0)));
@@ -499,7 +529,9 @@ class PvMonitorRoofCard extends HTMLElement {
       .gparts span { white-space: nowrap; }` : ""}${daily ? `
       /* today's grid energy below the centre bar (Doc 155 §18) */
       .gday { display: flex; justify-content: space-between; gap: 2px 12px; font-size: 13px; font-weight: 600; }
-      .gday span { white-space: nowrap; }` : ""}${co2 ? `
+      .gday span { white-space: nowrap; }${this._config.battery_charge_today_entity ? `
+      /* three daily values (Doc 155 §36) wrap on a narrow card */
+      .gday { flex-wrap: wrap; }` : ""}` : ""}${co2 ? `
       /* CO2 forecast band as the last line (Doc 155 §27), as high as the bars above */
       .co2 { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
       .co2-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 2px 12px; }
