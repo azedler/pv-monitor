@@ -115,7 +115,9 @@ def test_card_source():
     assert "hass.states[this._config.co2_forecast_entity]?.last_updated" in js
     # Doc 155 §31: ring and value at the low point, kept inside the card, a clashing day mark gives way;
     # the short head keeps the value; none of it when it is cheap already
-    assert '`best ${weekday(bd)} ${bd.getHours()} · ${Math.round(best.v)} g`' in js
+    # Doc 155 §37: it names the day as heute/morgen and the hour with "Uhr"
+    assert '`best ${dayWord(bd, new Date(now))} ${bd.getHours()} Uhr · ${Math.round(best.v)} g`' in js
+    assert 'same(0) ? "heute" : same(1) ? "morgen" : weekday(d)' in js
     assert '!cheap && e === best ? ` class="co2low"`' in js and 'class="co2lowv"' in js
     assert "Math.max(lowW / 2, Math.min(W - lowW / 2," in js and "&& !clash) marks.push(" in js
     # Doc 155 §36: balance: true names the house balance (grid plus battery), only with the battery

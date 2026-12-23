@@ -81,7 +81,9 @@ card "best Mi 13 · −21 %"; less than 10 % below now: "jetzt schon günstig").
 Without a forecast interval for now the line is left out. Since 0.11.20 the hour
 of the low point has a ring in the band and its value ("266 g") below it, in its
 colour; a day mark too close to it gives way. The narrow head keeps the value
-("best Do 4 · 266 g") in place of the percentage.
+("best Do 4 · 266 g") in place of the percentage; since 0.11.22 it reads "best
+heute 23 Uhr · 113 g", "best morgen 4 Uhr · 113 g" or, for the day after
+tomorrow, "best Fr 4 Uhr · 113 g".
 
 Since 0.11.21 `balance: true` (with the battery power options) names the house
 balance in the bar's head in place of the grid alone: grid plus battery, i.e. PV

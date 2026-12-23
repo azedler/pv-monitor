@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.11.22 (23.12.2026)
+
+- Roof card (Doc 155 §37): on a narrow card the best hour of the CO2 line now
+  reads "best heute 23 Uhr · 113 g", "best morgen 4 Uhr · 113 g" or, for the day
+  after tomorrow, "best Fr 4 Uhr · 113 g". Before it was "best Mi 23 · 113 g",
+  which looked like a date. The wide form ("am besten Mi 23 Uhr · ...") and
+  everything else are unchanged.
+
 ## 0.11.21 (17.12.2026)
 
 - Roof card (Doc 155 §36): new option `balance: true` (with

@@ -47,6 +47,9 @@
 // "Ausgeglichen"; the stacked bar stays. `battery_charge_today_entity` (Wh, kWh
 // or MWh) adds "heute gespeichert" in green between today's grid values.
 // Without these options the card looks exactly as before.
+// Since 0.11.22 (Doc 155 §37): the short CO2 head names the hour as such ("best
+// heute 23 Uhr · 113 g", "best morgen 4 Uhr", later "best Fr 4 Uhr"): "best Mi 23"
+// read like a date.
 
 // the add-on registers this file with ?v=<add-on version>; no second copy of the number
 const CARD_VERSION = new URL(import.meta.url).searchParams.get("v") || "dev";
@@ -71,6 +74,11 @@ const THEMES = {
 const CO2_SCALE = [150, 300, 450]; // g/kWh: green up to the first, yellow at the second, red from the third
 const rgb = (hex) => [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16));
 const weekday = (d) => d.toLocaleDateString("de-DE", { weekday: "short" }).replace(".", "");
+// "heute", "morgen", from the day after on the weekday ("Fr")
+const dayWord = (d, now = new Date()) => {
+  const same = (n) => d.toDateString() === new Date(now.getFullYear(), now.getMonth(), now.getDate() + n).toDateString();
+  return same(0) ? "heute" : same(1) ? "morgen" : weekday(d);
+};
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmt = (w) => (w == null ? "–" : Math.abs(w) >= 1000 ? `${(w / 1000).toLocaleString("de-DE", { maximumFractionDigits: 1, minimumFractionDigits: 1 })} kW` : `${Math.round(w).toLocaleString("de-DE")} W`);
@@ -310,7 +318,7 @@ class PvMonitorRoofCard extends HTMLElement {
     const bd = new Date(best.a);
     // Doc 155 §31 T2: the short form keeps the value of the low point, the percentage goes
     const bestText = cheap ? "jetzt schon günstig"
-      : narrow ? `best ${weekday(bd)} ${bd.getHours()} · ${Math.round(best.v)} g`
+      : narrow ? `best ${dayWord(bd, new Date(now))} ${bd.getHours()} Uhr · ${Math.round(best.v)} g`
         : `am besten ${weekday(bd)} ${bd.getHours()} Uhr · ${Math.round(best.v)} g (−${Math.abs(pct)} %)`;
     // Doc 155 §31 T1: the hour of the low point gets a ring in the card colour
     const band = list.map((e) => `<i${!cheap && e === best ? ` class="co2low"` : ""} style="left:${pos(e.a)}%;width:${(Number(pos(e.b)) - Number(pos(e.a)) + 0.05).toFixed(2)}%;background:${this._co2Color(e.v, t)}"></i>`).join("");
