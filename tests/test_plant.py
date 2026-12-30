@@ -204,6 +204,29 @@ def test_history(c):
     assert c.get("/api/plant/history?period=day&date=15.06.2026").status_code == 400
 
 
+def test_history_total(c):
+    """The total and the consumption come from the yield meter, if there is one."""
+    ask = {p: f"/api/plant/history?period={p}&date=2026-06-15" for p in ("day", "month", "year")}
+    before = {p: c.get(url).json() for p, url in ask.items()}
+    live = c.get("/api/plant/live").json()
+    assert live["pv_source"] == "strings" and all(b["pv_source"] == "strings" for b in before.values())
+    try:
+        assert c.put("/api/plant/layout", json=dict(LAYOUT, yield_entity="sensor.pv_total_energy")).status_code == 200
+        for p, days in (("day", 1), ("month", 30), ("year", 365)):
+            r = c.get(ask[p]).json()
+            assert r["pv_source"] == "meter" and near(r["pv"], 60.0 * days, 0.03 * days), (p, r["pv"])
+            assert near(r["house"], r["pv"] + r["grid"]["net"] - r["battery"]["net"], 0.001)
+            assert r["strings"] == before[p]["strings"] and r["steps"] == before[p]["steps"]  # the strings stay
+        now = c.get("/api/plant/live").json()
+        assert now["pv_source"] == "strings" and now["pv"] == live["pv"] and now["house"] == live["house"]
+        # a meter without values for the period: the strings, and no claim about a meter
+        c.put("/api/plant/layout", json=dict(LAYOUT, yield_entity="sensor.does_not_exist"))
+        r = c.get(ask["month"]).json()
+        assert r["pv_source"] == "strings" and near(r["pv"], before["month"]["pv"], 0.001)
+    finally:
+        c.put("/api/plant/layout", json=LAYOUT)
+
+
 def test_month_suggest(c):
     """The monthly values the app fills in itself."""
     # without a yield meter the strings are summed, but only if every one delivers:
@@ -280,6 +303,6 @@ if __name__ == "__main__":
     client = TestClient(app)
     test_helpers()
     print("ok test_helpers")
-    for fn in (test_layout, test_entities, test_live, test_night, test_forecast, test_history, test_month_suggest, test_unreachable):
+    for fn in (test_layout, test_entities, test_live, test_night, test_forecast, test_history, test_history_total, test_month_suggest, test_unreachable):
         fn(client)
         print("ok", fn.__name__)

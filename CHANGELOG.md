@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.12.3 (30.12.2026)
+
+- "Anlage" takes the total yield of a day, month or year from the yield meter
+  chosen in "Einrichtung", and computes the consumption from it, so both agree
+  with "Heute" and "Historie". The strings keep their own values; they are
+  measured before the inverter and add up to a few percent more, a sentence on
+  the page says so. A dog house that the meter does not contain is shown as
+  its string, but is no longer part of the total. "Live" is unchanged, and so
+  is everything in setups without a yield meter.
+- No new permissions, no change to stored data. The roof card is unchanged.
+
 ## 0.12.2 (30.12.2026)
 
 - Fix: "Anlage" showed too much energy per string for a month and a year when a

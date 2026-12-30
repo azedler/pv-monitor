@@ -304,6 +304,10 @@ def test_history(c):
     h = get(c, "/api/history?range=year&at=2025-05-05")
     assert [i["date"][:7] for i in h["items"]] == [f"2025-{n:02d}" for n in range(1, 13)] and near(h["sums"]["pv"], 365 * PV)
     assert h["next"] == "2026-01-01" and near(sum(i["pv"] for i in h["items"]), h["sums"]["pv"])
+    # "Anlage" shows the same yield and consumption
+    for query, at in (("month", "2026-04-10"), ("year", "2025-05-05")):
+        h, p = get(c, f"/api/history?range={query}&at={at}"), get(c, f"/api/plant/history?period={query}&date={at}")
+        assert near(p["pv"], h["sums"]["pv"], 1e-4) and near(p["house"], h["sums"]["consumption"], 1e-4), query
     # leap year
     h = get(c, "/api/history?range=month&at=2024-02-01")
     assert len(h["items"]) == 29 and near(h["sums"]["grid"], 29 * GRID)

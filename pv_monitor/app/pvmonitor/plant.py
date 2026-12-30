@@ -205,6 +205,8 @@ def entities(layout, mode):
             out.add(dev.get("soc_entity"))
     if mode == LIVE:
         out.update(layout.get(key) for key in FORECAST_KEYS)
+    else:
+        out.add(layout.get("yield_entity"))
     out.discard(None)
     return out
 
@@ -232,7 +234,12 @@ def _sum(parts):
 
 
 def compose(layout, values, mode):
-    """The picture's figures: W in live mode, kWh in history."""
+    """The picture's figures: W in live mode, kWh in history.
+
+    In history the total comes from the yield meter if there is one, like on
+    the pages "Heute" and "Historie"; ``pv_source`` says so. The strings are
+    measured before the inverter and add up to a few percent more.
+    """
     primary, _ = _keys(mode)
     counts = module_counts(layout)
     strings = []
@@ -251,7 +258,8 @@ def compose(layout, values, mode):
                 "has_sensor": entity is not None,
             }
         )
-    pv = _sum(s["value"] for s in strings)
+    metered = values.get(layout.get("yield_entity")) if mode == ENERGY else None
+    pv = _sum(s["value"] for s in strings) if metered is None else metered
 
     def device(kind):
         return next((d for d in layout["devices"] if d["kind"] == kind), None)
@@ -287,6 +295,7 @@ def compose(layout, values, mode):
         "mode": mode,
         "strings": strings,
         "pv": pv,
+        "pv_source": "strings" if metered is None else "meter",
         "grid": grid,
         "battery": battery,
         "house": house,

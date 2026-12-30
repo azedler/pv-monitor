@@ -307,6 +307,7 @@ ul.checks li.na { color: var(--muted); }
 .neg { color: var(--warn); }
 .verdict { margin: 0; font-size: 1.05rem; }
 .chart-note { margin: -16px 0 0; }
+.flow-note { margin: 10px 8px 4px; font-size: 13px; }
 
 /* chart module */
 .chart { padding: 16px 12px 12px; }

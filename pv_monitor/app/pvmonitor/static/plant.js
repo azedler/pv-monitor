@@ -159,6 +159,13 @@ const Plant = (() => {
     return `<svg class="flows" viewBox="0 0 400 ${live() ? 196 : 208}" role="img" aria-label="Energiefluss">${svg}</svg>`;
   }
 
+  /** Why the strings do not add up to the total: only when a meter gave it. */
+  function sourceHtml() {
+    if (live() || data.pv_source !== "meter") return "";
+    const hut = layout.hut_entity && layout.hut_in_yield === false ? " Die Hundehütte zählt dabei nicht mit." : "";
+    return `<p class="muted flow-note">PV-Erzeugung und Verbrauch kommen vom Ertragszähler, wie in „Historie“. Die Strings messen vor dem Wechselrichter und ergeben zusammen ein paar Prozent mehr.${hut}</p>`;
+  }
+
   function forecastHtml() {
     const f = data.forecast;
     if (!live() || !f) return "";
@@ -222,7 +229,7 @@ const Plant = (() => {
       html += `<div class="card picture"><div class="roofwrap">${roofSvg(levels)}</div>`;
       if (!live() && data.steps && data.steps.length > 1)
         html += `<div class="slider"><input type="range" min="-1" max="${data.steps.length - 1}" value="${step}" aria-label="Zeitpunkt"><span>${step < 0 ? "ganzer Zeitraum" : esc(stepLabel(data.steps[step]))}</span></div>`;
-      html += `</div>${forecastHtml()}<div class="card picture">${flowSvg()}</div>${consumersHtml()}${detailHtml()}`;
+      html += `</div>${forecastHtml()}<div class="card picture">${flowSvg()}${sourceHtml()}</div>${consumersHtml()}${detailHtml()}`;
     }
     el.innerHTML = html;
 
