@@ -5,6 +5,9 @@ holds everywhere (Doc 164 §8.1):
 
     consumption = PV + grid draw - feed-in + battery discharge - battery charge
 
+PV is the yield meter plus the hut's meter where the first does not contain
+the second (``calc.generation``). In the flows here ``pv`` is the yield meter
+alone and ``hut`` what comes on top; ``figures`` puts them together.
 A quantity that is not known stays None and is never shown as 0.
 """
 
@@ -59,12 +62,23 @@ def split(layout, values):
         grid, feed = plant._two_way(_device(layout, "grid"), values, plant.ENERGY)
     if _device(layout, "battery"):
         charged, discharged = plant._two_way(_device(layout, "battery"), values, plant.ENERGY)
-    return {"pv": pv, "grid": grid, "feed": feed, "charged": charged, "discharged": discharged}
+    flows = {"pv": pv, "grid": grid, "feed": feed, "charged": charged, "discharged": discharged}
+    if plant.hut_extra(layout):
+        flows["hut"] = values.get(plant.hut_extra(layout))
+    return flows
 
 
 def add_up(flows):
     """Sum of several buckets; a part no bucket knows stays None."""
-    return {part: plant._sum(f[part] for f in flows) for part in PARTS}
+    out = {part: plant._sum(f[part] for f in flows) for part in PARTS}
+    if any("hut" in f for f in flows):
+        out["hut"] = plant._sum(f.get("hut") for f in flows)
+    return out
+
+
+def balance(flows):
+    """Consumption and shares of the flows, with the hut in the yield."""
+    return calc.energy_balance(calc.generation(flows["pv"], flows.get("hut")), *(flows[p] for p in PARTS[1:]))
 
 
 def buckets(rows):
@@ -96,7 +110,7 @@ def money(items):
     own_eur = feed_eur = 0.0
     prices, rates = set(), set()
     for flows, price, rate in items:
-        b = calc.energy_balance(**flows)
+        b = balance(flows)
         if b["own_raw"] is None or flows["feed"] is None:
             return None
         if price is None or (rate is None and flows["feed"] > 0):
@@ -117,9 +131,9 @@ def money(items):
 
 def figures(flows):
     """What the cards show for one period."""
-    balance = calc.energy_balance(**flows)
-    balance.pop("own_raw")
-    return {**flows, **balance}
+    shares = balance(flows)
+    shares.pop("own_raw")
+    return {**flows, "pv": calc.generation(flows["pv"], flows.get("hut")), **shares}
 
 
 # -------------------------------------------------------------------- Heute
@@ -135,18 +149,53 @@ def _ms(moment):
     return int(moment.timestamp() * 1000)
 
 
-def day_view(layout, rows, soc_rows):
+def spread_hut(found, layout, hut):
+    """The hut's yield per bucket for the curve (Doc 164 §15 H4).
+
+    While its radio link is down the hut's meter stands still, then it counts
+    everything at once. Such a step belongs to the bright buckets before it.
+    When it reaches back to the first light it may hold earlier days too; then
+    no bucket gets more than the hut's best later one that day. So the curve
+    may show less than the sums, but never a peak that was not there.
+    """
+    out, waiting, steps, started = {}, [], [], False
+    for start in sorted(found):
+        value = hut.get(start) or 0.0
+        bright = (split(layout, found[start][1])["pv"] or 0.0) > 0
+        if value > 0:
+            # a link that comes back after dark puts nothing into the night
+            steps.append((waiting + [start] if bright or not waiting else waiting, value, not started))
+            waiting, started = [], True
+        elif bright:
+            waiting.append(start)
+    best = 0.0
+    for starts, value, open_start in reversed(steps):
+        each = value / len(starts)
+        if open_start:
+            each = min(each, best)
+        best = max(best, each)
+        out.update(dict.fromkeys(starts, each))
+    return out
+
+
+def day_view(layout, rows, soc_rows, hut_rows=()):
     """Curve in kW, sums in kWh and the battery's state of charge."""
     found = buckets(rows)
+    extra = plant.hut_extra(layout)
+    hut = {start: values[extra] for start, (_, values) in buckets({extra: hut_rows}).items()} if extra else {}
+    shown = spread_hut(found, layout, hut)
     curve, flows = [], []
     for start in sorted(found):
         end, values = found[start]
         part = split(layout, values)
         flows.append(part)
         hours = (end - start) / 3_600_000
-        use = calc.energy_balance(**part)["consumption"]
-        curve.append([start, end, None if part["pv"] is None else max(part["pv"], 0.0) / hours, None if use is None else use / hours])
+        drawn = {**part, "hut": shown.get(start)}
+        pv, use = calc.generation(part["pv"], drawn["hut"]), balance(drawn)["consumption"]
+        curve.append([start, end, None if pv is None else max(pv, 0.0) / hours, None if use is None else use / hours])
     sums = _known(layout, rows, add_up(flows)) if flows else dict.fromkeys(PARTS)
+    if extra:
+        sums["hut"] = plant._sum(hut.values()) if sums["pv"] is not None else None
     soc = [[r["start"], r["end"], r["mean"]] for r in soc_rows if r.get("mean") is not None]
     return {
         "curve": curve,
@@ -241,8 +290,10 @@ def complete_flows(layout, values):
 
 
 def reading_flows(row):
-    """The same five flows from a month in "Erfassung"; no battery counts as 0."""
+    """The same flows from a month in "Erfassung"; no battery counts as 0."""
+    hut = {} if row["hut_added"] is None else {"hut": row["hut_added"]}
     return {
+        **hut,
         "pv": row["pv_yield"],
         "grid": row["grid_kwh"] + row["heat_kwh"],
         "feed": row["feed_kwh"],

@@ -78,7 +78,7 @@ const Story = (() => {
 
   function sunSlots(p, rows) {
     if (p.key === "last12") {
-      return rows.map((r) => ({ label: SHORT[mIdx(r.month)], title: monthName(r.month), gen: r.pv_yield, grid: r.grid_kwh + r.heat_kwh }));
+      return rows.map((r) => ({ label: SHORT[mIdx(r.month)], title: monthName(r.month), gen: r.generation, grid: r.grid_kwh + r.heat_kwh }));
     }
     if (p.key === "all") {
       // average per calendar month, so a three-year history still fits one circle
@@ -86,12 +86,12 @@ const Story = (() => {
         const same = rows.filter((r) => mIdx(r.month) === i);
         if (!same.length) return { label, title: label, gen: null, grid: null };
         const avg = (f) => same.reduce((n, r) => n + f(r), 0) / same.length;
-        return { label, title: `${MONTHS[i]}, Durchschnitt aus ${same.length} Jahr${same.length > 1 ? "en" : ""}`, gen: avg((r) => r.pv_yield), grid: avg((r) => r.grid_kwh + r.heat_kwh) };
+        return { label, title: `${MONTHS[i]}, Durchschnitt aus ${same.length} Jahr${same.length > 1 ? "en" : ""}`, gen: avg((r) => r.generation), grid: avg((r) => r.grid_kwh + r.heat_kwh) };
       });
     }
     return SHORT.map((label, i) => {
       const r = rows.find((x) => mIdx(x.month) === i);
-      return r ? { label, title: monthName(r.month), gen: r.pv_yield, grid: r.grid_kwh + r.heat_kwh } : { label, title: label, gen: null, grid: null };
+      return r ? { label, title: monthName(r.month), gen: r.generation, grid: r.grid_kwh + r.heat_kwh } : { label, title: label, gen: null, grid: null };
     });
   }
 
@@ -106,15 +106,15 @@ const Story = (() => {
     const dates = spanDates(p.first, p.last);
     const short = spanShort(p.first, p.last);
     const kwp = state.settings.plant_kwp ? ` · ${nf(2).format(state.settings.plant_kwp)} kWp` : "";
-    const peak = rows.reduce((a, r) => (r.pv_yield > a.pv_yield ? r : a), rows[0]);
-    const low = rows.reduce((a, r) => (r.pv_yield < a.pv_yield ? r : a), rows[0]);
+    const peak = rows.reduce((a, r) => (r.generation > a.generation ? r : a), rows[0]);
+    const low = rows.reduce((a, r) => (r.generation < a.generation ? r : a), rows[0]);
     const sub =
       p.key === "all"
         ? `Durchschnitt je Kalendermonat, im Uhrzeigersinn ab Januar oben`
         : `ein Segment je Monat, im Uhrzeigersinn ab ${MONTHS[p.key === "last12" ? mIdx(p.first) : 0]} oben`;
     const kpiLabel = p.label;
     const lowGrid = low.grid_kwh + low.heat_kwh;
-    const caption = `Spitze im ${monthName(peak.month)} mit ${kwh(peak.pv_yield)} · ${monthName(low.month)} nur ${kwh(low.pv_yield)}, dafür ${kwh(lowGrid)} aus dem Netz`;
+    const caption = `Spitze im ${monthName(peak.month)} mit ${kwh(peak.generation)} · ${monthName(low.month)} nur ${kwh(low.generation)}, dafür ${kwh(lowGrid)} aus dem Netz`;
     const w = p.went, c = p.came;
     el.innerHTML = `
       ${head("Dein Solarjahr", dates, `Alle Zahlen dieser Seite gelten für diesen Zeitraum (${p.months} Monate)${kwp}`, seg(ps.map((x) => [x.key, x.label]), yearKey, "data-year"))}
@@ -122,8 +122,9 @@ const Story = (() => {
         <section class="panel wide">
           <div class="head"><div><h2>${p.key === "all" ? "Die Jahre als Sonne" : "Das Jahr als Sonne"}</h2><span class="sub">${esc(sub)} · ${esc(short)}</span></div>
             <div class="legend-inline"><span><i style="background:var(--sun)"></i>Erzeugung (nach außen)</span><span><i style="background:var(--grid)"></i>Netzbezug (nach innen)</span></div></div>
-          ${sunSvg(slots, { total: p.pv_yield, aria: `Kreisdiagramm ${short}: Erzeugung je Monat nach außen, Netzbezug nach innen. ${caption}.` })}
+          ${sunSvg(slots, { total: p.generation, aria: `Kreisdiagramm ${short}: Erzeugung je Monat nach außen, Netzbezug nach innen. ${caption}.` })}
           <p class="sub" style="text-align:center;margin:0">${esc(caption)}</p>
+          ${p.hut_added > 0 ? `<p class="sub" style="text-align:center;margin:0">${kwh(p.generation)} erzeugt, davon Hundehütte ${kwh(p.hut_added)}</p>` : ""}
         </section>
         <div class="side">
           <section class="kpi"><span class="k">Autarkie · ${esc(kpiLabel)}</span><span class="big" style="color:var(--sun-ink)">${pct0(p.autarky)}</span>
@@ -195,7 +196,7 @@ const Story = (() => {
     const pre = eeg && first < eeg ? ` · gestrichelt umrandet: vor der Inbetriebnahme am ${eeg && state.settings.eeg_date.split("-").reverse().join(".")}` : "";
     const ps = (state.periods || []).filter((p) => p.key !== "all");
     const lines = [
-      ["Erzeugung", "kWh", (p) => num(p.pv_yield)],
+      ["Erzeugung", "kWh", (p) => num(p.generation)],
       ["Eigenverbrauchsquote", "%", (p) => (p.own_consumption_quota == null ? "–" : nf(1).format(p.own_consumption_quota * 100))],
       ["Autarkie", "%", (p) => (p.autarky == null ? "–" : nf(1).format(p.autarky * 100))],
       ["Einspeisung", "kWh", (p) => num(p.feed_kwh)],

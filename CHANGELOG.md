@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.12.4 (30.12.2026)
+
+- The dog house counts in full. Where "Einrichtung" says that the PV yield does
+  not contain it, its own meter is added to the yield on "Heute", "Historie",
+  "Jahr", "Auswertungen", "Anlage" (day, month, year) and "Wirtschaft". So
+  yield, consumption, own share, savings, revenue and the break-even include
+  it; before, its costs counted but most of its benefit did not. A small line
+  shows its part. With the box ticked, or without a meter for it, every figure
+  stays as it was.
+- A missing value of the hut counts as nothing and never makes a day or month
+  incomplete. After a radio gap its meter counts everything at once: the sums
+  include that, the curve on "Heute" spreads it out and shows no peak.
+- "PV-Ertrag" in "Erfassung" and the check against last year stay the value of
+  the yield meter. The split per target in "Wirtschaft" works as before.
+- No new permissions, no change to stored data. The roof card is unchanged.
+
 ## 0.12.3 (30.12.2026)
 
 - "Anlage" takes the total yield of a day, month or year from the yield meter

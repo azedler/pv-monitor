@@ -182,10 +182,10 @@ def build_state(con, candidate=None):
     tariffs, mode = _tariffs(con)
     investments = db.rows(con, "SELECT * FROM investments ORDER BY date IS NULL, date, id")
     kwp = _plant_kwp(con)
-    derived = calc.derive_months(months, tariffs, investments, mode)
+    layout = load_layout(con)
+    derived = calc.derive_months(months, tariffs, investments, mode, count_hut=plant.hut_extra(layout) is not None)
     summary = calc.summarize(derived, investments)
     storage = calc.storage_economics(derived, investments)
-    layout = load_layout(con)
     targets = calc.targets_economics(derived, investments, storage, layout.get("hut_in_yield", True))
     targets["hut_meter"] = layout.get("hut_entity")
     last = derived[-1]["month"] if derived else None
@@ -450,22 +450,24 @@ async def _yield_today(layout):
     sources = tuple(plant.month_sources(layout)["pv_yield"])
     if not sources:
         return None
-    cached = _yield_cache.get(sources)
+    hut = plant.hut_extra(layout)
+    cached = _yield_cache.get((sources, hut))
     if cached and time.monotonic() - cached[0] < 60:
         return cached[1]
     tz = await ha.time_zone()
     now = _now(plant.zone(tz))
     start, _ = plant.period_range("day", now.strftime("%Y-%m-%d"), tz)
-    rows = await ha.statistics(sources, start.isoformat(), now.isoformat(), "5minute")
+    rows = await ha.statistics({*sources, *([hut] if hut else [])}, start.isoformat(), now.isoformat(), "5minute")
+    hut_kwh = plant._sum(ha.row_energy_kwh(r) for r in rows.pop(hut, [])) if hut and hut not in sources else None
     parts = [ha.row_energy_kwh(r) for e in sources for r in rows.get(e, [])]
     parts = [p for p in parts if p is not None]
     if not rows:
         value = 0.0  # early in the day there is no row yet: nothing produced, not unknown
     elif all(rows.get(e) for e in sources):
-        value = round(sum(parts), 2)
+        value = round(calc.generation(sum(parts), hut_kwh), 2)
     else:
         value = None  # one source is missing: no figure rather than one that is too small
-    _yield_cache[sources] = (time.monotonic(), value)
+    _yield_cache[(sources, hut)] = (time.monotonic(), value)
     return value
 
 
@@ -485,6 +487,8 @@ async def plant_history(request):
             if energy is None:
                 continue
             total = (total or 0.0) + energy
+            if entity == plant.hut_extra(layout):
+                continue  # its meter only counts in the total, not in the strings' steps
             buckets.setdefault(row["start"], {})[entity] = energy
         values[entity] = total
     result = plant.compose(layout, values, plant.ENERGY)
@@ -537,14 +541,15 @@ async def day_page(request):
     ids = energy.entity_ids(parts)
     soc = (energy._device(layout, "battery") or {}).get("soc_entity")
     until = min(end, now)
-    wanted = ids | ({soc} if soc else set())
+    hut = plant.hut_extra(layout)
+    wanted = ids | {e for e in (soc, hut) if e}
     rows = await ha.statistics(wanted, start.isoformat(), until.isoformat(), "5minute")
     result["step"] = "5minute"
     if which == "yesterday" and not any(rows.get(e) for e in ids):
         # five-minute values are kept for about ten days, hourly ones for good
         rows = await ha.statistics(wanted, start.isoformat(), until.isoformat(), "hour")
         result["step"] = "hour"
-    view = energy.day_view(layout, {e: rows.get(e, []) for e in ids}, rows.get(soc, []) if soc else [])
+    view = energy.day_view(layout, {e: rows.get(e, []) for e in ids}, rows.get(soc, []) if soc else [], rows.get(hut, []) if hut else [])
     flows = view.pop("flows")
     prices = [calc.day_price(tariffs, kind, day, mode) for kind in (calc.GRID, calc.FEED_IN)]
     result.update(view, sums=energy.figures(flows), saving=energy.money([(flows, *prices)]))
@@ -602,6 +607,8 @@ async def history_page(request):
         raise plant.Invalid("Datum muss JJJJ-MM-TT sein") from None
     since, missing = await _ha_since(layout, tz_name, now)
     ids = energy.entity_ids(energy.sources(layout, meters_only=True))
+    # the hut is asked for as well, but never decides where the values begin
+    ids |= {e for e in [plant.hut_extra(layout)] if e}
     readings = {m["month"]: m for m in state["months"] if not m["baseline"]}
     # from the first month Home Assistant has completely, its statistics count
     ha_month = None

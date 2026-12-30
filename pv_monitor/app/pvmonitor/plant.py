@@ -12,6 +12,8 @@ import re
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from . import calc
+
 ENTITY = re.compile(r"^[a-z_]+\.[a-z0-9_]+$")
 IDENT = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 KINDS = ("grid", "battery", "consumer")
@@ -191,6 +193,12 @@ def _pick(item, keys):
     return None
 
 
+def hut_extra(layout):
+    """The hut's meter where its yield comes on top of the yield meter, else None."""
+    hut = layout.get("hut_entity")
+    return hut if layout.get("hut_in_yield", True) is False and hut != layout.get("yield_entity") else None
+
+
 def entities(layout, mode):
     """Every entity the picture needs in this mode."""
     primary, secondary = _keys(mode)
@@ -206,7 +214,7 @@ def entities(layout, mode):
     if mode == LIVE:
         out.update(layout.get(key) for key in FORECAST_KEYS)
     else:
-        out.add(layout.get("yield_entity"))
+        out.update((layout.get("yield_entity"), hut_extra(layout)))
     out.discard(None)
     return out
 
@@ -238,7 +246,8 @@ def compose(layout, values, mode):
 
     In history the total comes from the yield meter if there is one, like on
     the pages "Heute" and "Historie"; ``pv_source`` says so. The strings are
-    measured before the inverter and add up to a few percent more.
+    measured before the inverter and add up to a few percent more. ``hut`` is
+    the part of the total that the hut's own meter contributed.
     """
     primary, _ = _keys(mode)
     counts = module_counts(layout)
@@ -260,6 +269,11 @@ def compose(layout, values, mode):
         )
     metered = values.get(layout.get("yield_entity")) if mode == ENERGY else None
     pv = _sum(s["value"] for s in strings) if metered is None else metered
+    hut = None
+    # strings standing in for a silent yield meter may contain the hut already
+    if mode == ENERGY and pv is not None and (metered is not None or not layout.get("yield_entity")):
+        hut = values.get(hut_extra(layout))
+        pv = calc.generation(pv, hut)
 
     def device(kind):
         return next((d for d in layout["devices"] if d["kind"] == kind), None)
@@ -296,6 +310,7 @@ def compose(layout, values, mode):
         "strings": strings,
         "pv": pv,
         "pv_source": "strings" if metered is None else "meter",
+        "hut": hut,
         "grid": grid,
         "battery": battery,
         "house": house,

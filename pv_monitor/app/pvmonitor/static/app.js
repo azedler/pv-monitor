@@ -154,6 +154,9 @@ let econTarget = "all";
 try { econTarget = localStorage.getItem("pvm-econ") || "all"; } catch (e) { /* no storage: whole plant */ }
 const ECON_SWITCH = [["all", "Gesamt"], ["pv", "PV-Anlage"], ["storage", "Speicher"], ["hut", "Hundehütte"]];
 
+/** What the hut's own meter adds to the yield; null where nothing is added. */
+const hutPart = (m) => (m.hut_added > 0 ? `davon Hundehütte ${num(m.hut_added, 1)} kWh` : null);
+
 function econSwitchHtml() {
   return `<div class="range" role="group" aria-label="Bauziel">${ECON_SWITCH.map(([k, t]) => `<button data-econ="${k}" class="${econTarget === k ? "active" : ""}" aria-pressed="${econTarget === k}">${t}</button>`).join("")}</div>`;
 }
@@ -162,7 +165,7 @@ function targetsTableHtml() {
   const T = state.targets;
   const c = T.check;
   return `<h2>Aufteilung je Bauziel <span class="when">${esc(Story.spanShort(state.months.find((m) => !m.baseline).month, state.summary.last_month))}</span></h2>
-    <p class="muted">${esc(T.note)} Der Strom im Speicher kommt von der PV-Anlage; die Hundehütte bekommt den Anteil ihres Ertrags am Monatsertrag, die PV-Anlage den Rest.</p>
+    <p class="muted">${esc(T.note)} Der Strom im Speicher kommt von der PV-Anlage; die Hundehütte bekommt den Anteil ihres Ertrags an der Erzeugung des Monats, die PV-Anlage den Rest.</p>
     <div class="scroll"><table class="targets">
       <thead><tr><th class="text">Bauziel</th><th>Posten</th><th>Kosten</th><th>Nutzen bisher</th><th>Amortisation</th></tr></thead>
       <tbody>${T.rows.map((r) => `<tr${r.key === "none" ? ' class="no-cat"' : ""}><td class="text">${esc(r.name)}</td><td>${num(r.items)}</td><td>${eur(r.cost)}</td><td>${eur(r.benefit)}</td><td>${r.cost > 0 && r.benefit ? pct(r.benefit / r.cost) : "–"}</td></tr>`).join("")}</tbody>
@@ -193,7 +196,7 @@ function renderTarget(el) {
     const meter = state.targets.hut_meter;
     const missing = state.months.filter((m) => !m.baseline && m.hut_yield == null).length;
     extra = `<h2>Ertrag der Hundehütte je Monat</h2>
-      <p class="muted">Aus dem Zählerstand der Hütte${meter ? ` (<code>${esc(meter)}</code>)` : ""}; er zählt auch den Ertrag mit, den er nach einer Verbindungslücke nachgeholt hat. ${t.hut_in_yield ? "Der PV-Ertrag enthält die Hütte (Einrichtung)." : "Der PV-Ertrag enthält die Hütte nicht (Einrichtung)."}</p>
+      <p class="muted">Aus dem Zählerstand der Hütte${meter ? ` (<code>${esc(meter)}</code>)` : ""}; er zählt auch den Ertrag mit, den er nach einer Verbindungslücke nachgeholt hat. ${t.hut_in_yield ? "Der PV-Ertrag enthält die Hütte (Einrichtung)." : "Der PV-Ertrag enthält die Hütte nicht (Einrichtung); Erzeugung, Verbrauch und Erlös zählen sie dazu."}</p>
       ${meter ? `<p class="actions"><button class="secondary" id="hut-fill">Fehlende Monate aus Home Assistant übernehmen</button><span class="muted" id="hut-fill-note">${missing ? `${missing} Monate ohne Wert` : ""}</span></p>` : '<p class="cat-missing-note">In der <b>Einrichtung</b> ist noch kein Zähler für die Hundehütte gewählt.</p>'}
       ${t.months.length ? `<div class="scroll"><table><thead><tr><th>Monat</th><th>Ertrag Hütte</th><th>PV-Ertrag</th><th>Anteil</th><th>Nutzen</th></tr></thead><tbody>${[...t.months].reverse().map((m) => `<tr><td>${monthLabel(m.month)}</td><td>${num(m.kwh, 1)} kWh</td><td>${num(m.pv_yield)} kWh</td><td>${pct(m.share, 2)}</td><td>${eur(m.benefit)}</td></tr>`).join("")}</tbody></table></div>` : ""}`;
   } else if (t.key === "storage") {
@@ -280,7 +283,7 @@ function renderOverview() {
     ${forecastHtml()}
     <h2>Letzte ${r.months} Monate <span class="when">${esc(twelve)}</span></h2>
     <div class="tiles">
-      ${tile("PV-Ertrag", num(r.pv_yield) + " kWh", null, "sun")}
+      ${tile("Erzeugung", num(r.generation) + " kWh", hutPart(r), "sun")}
       ${tile("Autarkiegrad", pct(r.autarky))}
       ${tile("Eigenverbrauchsquote", pct(r.own_consumption_quota))}
       ${tile("Netzbezug", num(r.grid_kwh) + " kWh", null, "grid")}
@@ -290,7 +293,7 @@ function renderOverview() {
     </div>
     <h2>Letzter Monat <span class="when">${esc(Story.monthName(last.month))}</span></h2>
     <div class="tiles">
-      ${tile("PV-Ertrag", num(last.pv_yield) + " kWh", null, "sun")}
+      ${tile("Erzeugung", num(last.generation) + " kWh", hutPart(last), "sun")}
       ${tile("selbst genutzt", num(last.self_use) + " kWh", null, "gain")}
       ${tile("Netzbezug", num(last.grid_kwh) + " kWh", null, "grid")}
       ${tile("Autarkiegrad", pct(last.autarky))}
@@ -522,7 +525,7 @@ function renderMonths() {
           m.baseline
             ? `<tr><td>${monthLabel(m.month)}</td><td colspan="13" class="text muted">Startwert der Zähler (${num(m.grid_reading)} / ${num(m.feed_reading)})</td><td><button class="link" data-edit-month="${m.month}">ändern</button></td></tr>`
             : `<tr class="${state.settings.eeg_date && m.month < state.settings.eeg_date.slice(0, 7) ? "pre" : ""}">
-          <td>${monthLabel(m.month)}</td><td>${num(m.pv_yield)}</td><td>${num(m.feed_kwh)}</td>
+          <td>${monthLabel(m.month)}</td><td>${num(m.pv_yield)}${m.hut_added > 0 ? `<br><small class="muted">+ ${num(m.hut_added, 1)} Hütte</small>` : ""}</td><td>${num(m.feed_kwh)}</td>
           <td class="${m.self_use < 0 ? "neg" : ""}">${num(m.self_use)}</td><td>${num(m.grid_kwh + m.heat_kwh)}</td>
           <td>${num(m.total_consumption)}</td><td>${pct(m.autarky)}</td><td>${pct(m.own_consumption_quota)}</td>
           <td>${pct(m.battery_efficiency, 0)}</td><td>${m.price == null ? "–" : nf(4).format(m.price)}</td>
@@ -629,7 +632,7 @@ function renderConfirm(result) {
     <div class="tiles">
       ${tile("Zählerstand Hausstrom", num(m.grid_reading, 0), m.baseline ? "Startwert" : `Bezug ${num(m.grid_kwh + m.heat_kwh)} kWh${m.heat_kwh ? `, davon Wärmestrom ${num(m.heat_kwh)}` : ""}`)}
       ${tile("Zählerstand Einspeisung", num(m.feed_reading, 0), m.baseline ? "Startwert" : `Einspeisung ${num(m.feed_kwh)} kWh`)}
-      ${tile("PV-Ertrag", num(m.pv_yield) + " kWh", `selbst genutzt ${num(m.self_use)} kWh`, "sun")}
+      ${tile("PV-Ertrag", num(m.pv_yield) + " kWh", `selbst genutzt ${num(m.self_use)} kWh${m.hut_added > 0 ? `, mit ${num(m.hut_added, 1)} kWh der Hundehütte` : ""}`, "sun")}
       ${tile("Erlös", eur(m.revenue), `Autarkie ${pct(m.autarky)}`, "gain")}
     </div>
     <div class="card">${checksHtml(result.checks)}</div>

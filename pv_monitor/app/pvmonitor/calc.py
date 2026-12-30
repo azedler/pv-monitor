@@ -71,6 +71,16 @@ def day_price(tariffs, kind: str, day: str, mode: str):
     return _latest(tariffs, kind, "energy_price", day, lambda t: t.get("starts_on") or t["valid_from"])
 
 
+def generation(pv, hut):
+    """The one rule for the total yield (Doc 164 §15): meter plus dog house.
+
+    ``hut`` is the hut's yield where the meter does not contain it. A missing
+    hut value counts as nothing and never makes a period unknown; without the
+    meter's own value there is no total.
+    """
+    return None if pv is None else pv + (hut or 0.0)
+
+
 def energy_balance(pv, grid, feed, charged=0.0, discharged=0.0):
     """Consumption and shares of any period (Doc 164 §8.1).
 
@@ -98,7 +108,7 @@ def _balance(rows):
     def total(key):
         return sum(r[key] or 0.0 for r in rows)
     return energy_balance(
-        total("pv_yield"), total("grid_kwh") + total("heat_kwh"), total("feed_kwh"),
+        total("generation"), total("grid_kwh") + total("heat_kwh"), total("feed_kwh"),
         total("battery_charged"), total("battery_discharged"),
     )
 
@@ -121,13 +131,16 @@ def invested_until(investments, month: str) -> float:
     return sum(i["amount"] for i in investments if not i.get("date") or i["date"] <= last_day)
 
 
-def derive_months(months, tariffs, investments, mode: str = MODE_MONTHLY):
+def derive_months(months, tariffs, investments, mode: str = MODE_MONTHLY, count_hut: bool = False):
     """Derive all per-month figures.
 
     ``months`` is a list of dicts with ``month``, ``reading_date``,
     ``grid_reading``, ``feed_reading``, ``heat_reading``, ``pv_yield``,
     ``battery_charged``, ``battery_discharged``. The first entry is the
     baseline: it only anchors the meter differences.
+
+    ``pv_yield`` stays what was entered. ``generation`` is what every figure is
+    computed from: with ``count_hut`` it holds the hut's yield as well.
     """
     rows = sorted(months, key=lambda r: r["month"])
     out = []
@@ -140,10 +153,12 @@ def derive_months(months, tariffs, investments, mode: str = MODE_MONTHLY):
         heat = 0.0 if baseline else _diff(row.get("heat_reading"), prev.get("heat_reading"))
         feed = 0.0 if baseline else _diff(row.get("feed_reading"), prev.get("feed_reading"))
         pv = row.get("pv_yield") or 0.0
-        self_use = pv - feed
+        hut_added = row.get("hut_yield") if count_hut else None
+        generated = generation(pv, hut_added)
+        self_use = generated - feed
         charged = row.get("battery_charged")
         discharged = row.get("battery_discharged")
-        balance = energy_balance(pv, grid + heat, feed, charged or 0.0, discharged or 0.0)
+        balance = energy_balance(generated, grid + heat, feed, charged or 0.0, discharged or 0.0)
 
         price = tariff_value(tariffs, GRID, "energy_price", month, mode)
         heat_price = tariff_value(tariffs, HEAT, "energy_price", month, mode)
@@ -178,6 +193,8 @@ def derive_months(months, tariffs, investments, mode: str = MODE_MONTHLY):
                 "heat_kwh": heat,
                 "feed_kwh": feed,
                 "pv_yield": pv,
+                "hut_added": hut_added,
+                "generation": generated,
                 "self_use": self_use,
                 "battery_charged": charged,
                 "battery_discharged": discharged,
@@ -185,7 +202,7 @@ def derive_months(months, tariffs, investments, mode: str = MODE_MONTHLY):
                 "battery_efficiency": _ratio(discharged, charged),
                 "total_consumption": balance["consumption"],
                 "autarky": balance["own_share"],
-                "own_consumption_quota": _ratio(self_use, pv),
+                "own_consumption_quota": _ratio(self_use, generated),
                 "price": price,
                 "heat_price": heat_price,
                 "feed_price": feed_price,
@@ -208,7 +225,7 @@ def derive_months(months, tariffs, investments, mode: str = MODE_MONTHLY):
         window = [w for w in out[max(0, i - 11) : i + 1] if not w["baseline"]]
         d["rolling12_autarky"] = _balance(window)["own_share"]
         d["rolling12_quota"] = _ratio(
-            sum(w["self_use"] for w in window), sum(w["pv_yield"] for w in window)
+            sum(w["self_use"] for w in window), sum(w["generation"] for w in window)
         )
     return out
 
@@ -277,6 +294,8 @@ def summarize(derived, investments):
         "rolling12": {
             "months": len(last12),
             "pv_yield": sum(d["pv_yield"] for d in last12),
+            "generation": sum(d["generation"] for d in last12),
+            "hut_added": sum(d["hut_added"] or 0.0 for d in last12),
             "grid_kwh": sum(d["grid_kwh"] for d in last12),
             "feed_kwh": sum(d["feed_kwh"] for d in last12),
             "self_use": sum(d["self_use"] for d in last12),
@@ -345,7 +364,7 @@ def check_month(derived, month: str):
         add(
             "Einspeisung passt in den Ertrag",
             False,
-            f"{d['feed_kwh']:g} kWh eingespeist, aber nur {d['pv_yield']:g} kWh erzeugt",
+            f"{d['feed_kwh']:g} kWh eingespeist, aber nur {d['generation']:g} kWh erzeugt",
         )
 
     charged, discharged = d["battery_charged"], d["battery_discharged"]
@@ -365,6 +384,7 @@ def check_month(derived, month: str):
             ok = 0.7 <= eff <= 1
             add("Batteriewirkungsgrad 70–100 %", ok, None if ok else f"{eff * 100:.0f} %")
 
+    # the entered value on purpose: a hut that is new this year would distort it
     last_year = by_month.get(month_add(month, -12))
     if last_year is None or last_year["baseline"] or not last_year["pv_yield"]:
         add("PV-Ertrag gegen Vorjahresmonat", None, "kein Vorjahreswert")
@@ -560,10 +580,10 @@ def aggregate(rows):
     rows = [r for r in rows if not r["baseline"]]
     def total(key):
         return sum(r[key] or 0.0 for r in rows)
-    pv, feed, self_use = total("pv_yield"), total("feed_kwh"), total("self_use")
+    pv, feed, self_use = total("generation"), total("feed_kwh"), total("self_use")
     grid = total("grid_kwh") + total("heat_kwh")
     charged, discharged = total("battery_charged"), total("battery_discharged")
-    direct = sum(max((r["pv_yield"] or 0) - r["feed_kwh"] - (r["battery_charged"] or 0), 0.0) for r in rows)
+    direct = sum(max(r["generation"] - r["feed_kwh"] - (r["battery_charged"] or 0), 0.0) for r in rows)
     balance = _balance(rows)
     went = direct + charged + feed
     came = direct + discharged + grid
@@ -572,7 +592,9 @@ def aggregate(rows):
         "months": len(rows),
         "first": rows[0]["month"] if rows else None,
         "last": rows[-1]["month"] if rows else None,
-        "pv_yield": pv,
+        "pv_yield": total("pv_yield"),
+        "generation": pv,
+        "hut_added": total("hut_added"),
         "feed_kwh": feed,
         "grid_kwh": grid,
         "self_use": self_use,
@@ -590,7 +612,7 @@ def aggregate(rows):
         "feed_revenue": total("feed_revenue"),
         "revenue": total("revenue"),
         "cost_total": sum(costs) if len(costs) == len(rows) and rows else None,
-        "peak_yield": max(rows, key=lambda r: r["pv_yield"] or 0)["month"] if rows else None,
+        "peak_yield": max(rows, key=lambda r: r["generation"])["month"] if rows else None,
         "peak_grid": max(rows, key=lambda r: r["grid_kwh"] + r["heat_kwh"])["month"] if rows else None,
     }
 

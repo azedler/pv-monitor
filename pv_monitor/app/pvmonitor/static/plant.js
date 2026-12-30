@@ -139,7 +139,7 @@ const Plant = (() => {
       return `<line class="flow ${cls}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"${cls === "idle" ? "" : ` style="stroke:var(--c-${color})"`}/>`;
     };
     let svg = line(200, 62, 200, 100, data.pv, "sun");
-    svg += `<g class="node"><circle cx="200" cy="34" r="27"/><text class="icon" x="200" y="34" dy="0.36em" text-anchor="middle">☀️</text><text class="val" x="236" y="31" >${esc(amount(data.pv))}</text><text class="sub" x="236" y="46">PV-Erzeugung</text></g>`;
+    svg += `<g class="node"><circle cx="200" cy="34" r="27"/><text class="icon" x="200" y="34" dy="0.36em" text-anchor="middle">☀️</text><text class="val" x="236" y="31" >${esc(amount(data.pv))}</text><text class="sub" x="236" y="46">PV-Erzeugung</text>${data.hut > 0 ? `<text class="sub" x="236" y="59">davon Hundehütte ${esc(energy(data.hut))}</text>` : ""}</g>`;
     svg += node(200, 128, "🏠", amount(data.house), [live() ? "Verbrauch jetzt" : "Verbrauch"]);
     if (g) {
       svg += line(100, 128, 172, 128, g.net, g.net > 0 ? "grid" : "sun"); // drawn from the grid is blue, fed-in sun is amber
@@ -162,8 +162,8 @@ const Plant = (() => {
   /** Why the strings do not add up to the total: only when a meter gave it. */
   function sourceHtml() {
     if (live() || data.pv_source !== "meter") return "";
-    const hut = layout.hut_entity && layout.hut_in_yield === false ? " Die Hundehütte zählt dabei nicht mit." : "";
-    return `<p class="muted flow-note">PV-Erzeugung und Verbrauch kommen vom Ertragszähler, wie in „Historie“. Die Strings messen vor dem Wechselrichter und ergeben zusammen ein paar Prozent mehr.${hut}</p>`;
+    const meters = data.hut > 0 ? "vom Ertragszähler und vom Zähler der Hundehütte" : "vom Ertragszähler";
+    return `<p class="muted flow-note">PV-Erzeugung und Verbrauch kommen ${meters}, wie in „Historie“. Die Strings messen vor dem Wechselrichter und ergeben zusammen ein paar Prozent mehr.</p>`;
   }
 
   function forecastHtml() {
@@ -385,7 +385,7 @@ const Plant = (() => {
         <div id="curve-hint" class="actions">${curveHint()}</div>
         ${entityInput("hut_entity", draft.hut_entity, "Zähler Ertrag Hundehütte (kWh)")}
         <label class="check"><input type="checkbox" data-p="hut_in_yield" ${draft.hut_in_yield !== false ? "checked" : ""}> Der Monatswert PV-Ertrag enthält die Hundehütte schon</label>
-      </form><p class="muted">Aus dem Zähler und den Batteriezählern unten füllt „Erfassung“ PV-Ertrag und Batteriewerte selbst aus. Die Prognose in kWh erscheint auf der Seite „Anlage“, der Verlauf von Solcast als gestrichelte Linie auf der Seite „Heute“. Der Zähler der Hundehütte liefert ihren Anteil am Erlös in „Wirtschaft“; dafür muss er ein Zählerstand sein (Gesamtenergie), keine Leistung.</p></div>
+      </form><p class="muted">Aus dem Zähler und den Batteriezählern unten füllt „Erfassung“ PV-Ertrag und Batteriewerte selbst aus. Die Prognose in kWh erscheint auf der Seite „Anlage“, der Verlauf von Solcast als gestrichelte Linie auf der Seite „Heute“. Der Zähler der Hundehütte liefert ihren Anteil am Erlös in „Wirtschaft“; dafür muss er ein Zählerstand sein (Gesamtenergie), keine Leistung. Ohne den Haken zählt ihr Ertrag überall zu Erzeugung und Verbrauch dazu.</p></div>
       <h2>1. Strings</h2>${strings}
       <p><button class="secondary" data-act="add-string">String hinzufügen</button></p>
       <h2>2. Dachflächen</h2>${draft.strings.length ? "" : '<p class="muted">Lege zuerst die Strings an.</p>'}${areas}

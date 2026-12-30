@@ -29,14 +29,14 @@ const Energy = (() => {
 
   const big = (value, unit, tone) => `<div class="figure${tone ? " " + tone : ""}"><b>${esc(value)}</b><span>${unit}</span></div>`;
 
-  function splitCard(title, total, parts, missing) {
+  function splitCard(title, total, parts, missing, note) {
     if (missing) return `<section class="panel slim"><h2>${title}</h2><p class="lack">${esc(missing)}</p></section>`;
     const [a, b] = parts;
     const width = a.share == null ? 0 : Math.max(0, Math.min(100, a.share * 100));
     const bar = a.share == null
       ? '<div class="duo" aria-hidden="true"><i style="flex:1;background:var(--track)"></i></div>'
       : `<div class="duo" aria-hidden="true">${width > 0 ? `<i style="flex:${f1(width)};background:${a.color}"></i>` : ""}${width < 100 ? `<i style="flex:${f1(100 - width)};background:${b.color}"></i>` : ""}</div>`;
-    return `<section class="panel slim"><h2>${title}</h2>${big(total, "kWh")}${bar}
+    return `<section class="panel slim"><h2>${title}</h2>${big(total, "kWh")}${note ? `<p class="sub">${esc(note)}</p>` : ""}${bar}
       <div class="duo-legend"><div><span>${esc(a.label)} · ${share(a.share)}</span><b>${esc(a.value)} kWh</b></div><div><span>${esc(b.label)}</span><b>${esc(b.value)} kWh</b></div></div></section>`;
   }
 
@@ -61,7 +61,7 @@ const Energy = (() => {
         { label: "Netz", value: n(sums.grid), color: "var(--grid)" }], came)}
       ${splitCard("Wohin ging der Solarstrom?", went ? "" : n(sums.pv), went ? [] : [
         { label: "selbst genutzt", share: sums.used_share, value: n(sums.used), color: "var(--sun)" },
-        { label: "eingespeist", value: n(sums.feed), color: "var(--feed)" }], went)}
+        { label: "eingespeist", value: n(sums.feed), color: "var(--feed)" }], went, sums.hut > 0 ? `davon Hundehütte ${n(sums.hut)} kWh` : "")}
       <section class="panel slim"><h2>Gespart</h2>${money}</section></div>`;
   }
 

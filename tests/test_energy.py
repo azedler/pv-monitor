@@ -33,7 +33,7 @@ TZ = ZoneInfo("Europe/Berlin")
 LAYOUT = {
     "yield_entity": "sensor.pv_total_energy",
     "hut_entity": "sensor.hut_energy_total",
-    "hut_in_yield": False,
+    "hut_in_yield": True,  # so nothing here may differ from a setup without a hut
     "devices": [
         {"id": "grid", "kind": "grid", "name": "Grid", "energy_entity": "sensor.grid_import_energy", "energy_entity_2": "sensor.grid_export_energy"},
         {"id": "bat", "kind": "battery", "name": "Battery", "energy_entity": "sensor.battery_charge_energy", "energy_entity_2": "sensor.battery_discharge_energy", "soc_entity": "sensor.battery_soc"},
@@ -42,6 +42,8 @@ LAYOUT = {
 METERS = ["sensor.pv_total_energy", "sensor.grid_import_energy", "sensor.grid_export_energy", "sensor.battery_charge_energy", "sensor.battery_discharge_energy"]
 PV, GRID, FEED, CHARGED, DISCHARGED = (fake_ha.DAILY_KWH[e] for e in METERS)
 USE = PV + GRID - FEED + DISCHARGED - CHARGED
+HUT_METER = "sensor.hut_energy_total"
+HUT = fake_ha.DAILY_KWH[HUT_METER]
 
 
 def near(a, b, tol=1e-6):
@@ -169,7 +171,7 @@ def test_day(c):
     assert t["date"] == "2025-06-16" and t["curve"][-1][1] <= t["now"] and t["asof"] == t["curve"][-1][1]
     assert t["battery"]["now"] == 64
     assert c.get("/api/day?day=monday").status_code == 400
-    # the hut's meter is never asked for
+    # the yield contains the hut already: its meter is never asked for
     asked = {e for m in fake_ha.requests_seen for e in m.get("statistic_ids", [])}
     assert "sensor.hut_energy_total" not in asked
     # no 5-minute rows any more: hourly ones
@@ -371,6 +373,141 @@ def test_handover(c):
         assert h["gaps"] == ["2025-12-01", "2026-01-01"] and [i["date"][:7] for i in h["items"]] == energy.month_list("2023-11", "2026-06")
     finally:
         fake_ha.STATS_SINCE.clear()
+
+
+def test_hut_on_top(c):
+    """The yield does not contain the hut: its meter counts everywhere (Doc 164 §15)."""
+    pin("2026-06-15T18:00:00")
+    paths = ["/api/day?day=yesterday", "/api/day?day=today", "/api/day?day=tomorrow", "/api/history?range=week", "/api/history?range=month&at=2025-11-10", "/api/history?range=year&at=2025-05-01"]
+    paths += [f"/api/plant/history?period={p}&date=2025-11-10" for p in ("day", "month", "year")]
+    layout(c)
+    ticked = {p: get(c, p) for p in paths}
+    layout(c, hut_entity=None, hut_in_yield=False)
+    assert {p: get(c, p) for p in paths} == ticked  # no meter chosen: the same as with the box ticked
+    layout(c, hut_in_yield=False)
+    server._yield_cache.clear()
+    on = {p: get(c, p) for p in paths}
+
+    def grown(new, old, kwh, tol=1e-6):
+        assert near(new["hut"], kwh, tol) and near(new["pv"], old["pv"] + kwh, tol) and near(new["consumption"], old["consumption"] + kwh, tol)
+        assert near(new["used"], old["used"] + kwh, tol) and near(new["own"], old["own"] + kwh, tol)
+        assert all(new[k] == old[k] for k in ("grid", "feed", "charged", "discharged"))
+        assert near(new["own_share"], new["own"] / new["consumption"]) and new["own_share"] > old["own_share"]
+        assert "hut" not in old
+
+    a, b = on[paths[0]], ticked[paths[0]]
+    day = b["sums"]["pv"] / PV * HUT
+    grown(a["sums"], b["sums"], day)
+    assert near(a["saving"]["eur"], b["saving"]["eur"] + day * a["saving"]["price"][0])
+    for column, key in ((2, "pv"), (3, "consumption")):  # curve and sums agree
+        assert near(sum(r[column] * (r[1] - r[0]) / 3_600_000 for r in a["curve"]), a["sums"][key])
+    assert near(on[paths[2]]["today_pv"], on[paths[1]]["sums"]["pv"], 0.01)  # one figure for today on every page
+    for path, days in ((paths[4], 30), (paths[5], 365)):
+        a, b = on[path], ticked[path]
+        grown(a["sums"], b["sums"], days * HUT)
+        assert a["ha_from"] == b["ha_from"] and a["gaps"] == b["gaps"] == []
+        assert all(near(x["pv"], y["pv"] + x["hut"]) for x, y in zip(a["items"], b["items"]))
+    for path in paths[6:]:  # "Anlage" agrees with "Historie"
+        a, b = on[path], ticked[path]
+        kwh = b["pv"] / PV * HUT
+        assert near(a["hut"], kwh) and near(a["pv"], b["pv"] + kwh) and near(a["house"], b["house"] + kwh)
+        assert a["strings"] == b["strings"] and a["steps"] == b["steps"] and b["hut"] is None
+    assert near(on[paths[7]]["pv"], on[paths[4]]["sums"]["pv"]) and near(on[paths[7]]["house"], on[paths[4]]["sums"]["consumption"])
+    # "Live" shows the strings as before
+    live = get(c, "/api/plant/live")
+    assert live["hut"] is None
+    layout(c)
+
+
+def test_hut_missing(c):
+    """A young or silent hut meter never makes a period incomplete (H3)."""
+    pin("2026-06-15T18:00:00")
+    layout(c)
+    before = {r: get(c, f"/api/history?range={r}&at=2025-06-20") for r in ("month", "year", "all")}
+    layout(c, hut_in_yield=False)
+    fake_ha.STATS_SINCE[HUT_METER] = datetime(2025, 6, 13, tzinfo=TZ)
+    try:
+        for r, old in before.items():
+            new = get(c, f"/api/history?range={r}&at=2025-06-20")
+            assert new["ha_from"] == old["ha_from"] and new["missing_meters"] == [] and new["gaps"] == old["gaps"]
+            assert [i["source"] for i in new["items"]] == [i["source"] for i in old["items"]]
+        month = get(c, "/api/history?range=month&at=2025-06-20")
+        assert near(month["sums"]["hut"], 18 * HUT) and near(month["sums"]["pv"], 30 * PV + 18 * HUT)
+        assert month["items"][11]["hut"] is None and near(month["items"][11]["pv"], PV) and near(month["items"][12]["pv"], PV + HUT)
+        fake_ha.STATS_SINCE[HUT_METER] = datetime(2027, 1, 1, tzinfo=TZ)
+        pin("2026-06-15T18:00:00")
+        today, tomorrow = get(c, "/api/day?day=today"), get(c, "/api/day?day=tomorrow")
+        assert today["sums"]["hut"] is None and today["sums"]["consumption"] > 0 and tomorrow["today_pv"] > 0
+    finally:
+        fake_ha.STATS_SINCE.pop(HUT_METER, None)
+    # the other way round: without the yield meter the hut alone is no total
+    assert energy.figures({**dict.fromkeys(energy.PARTS, 1.0), "pv": None, "hut": 2.0})["pv"] is None
+    layout(c)
+
+
+def test_hut_catches_up(c):
+    """After a radio gap the meter counts everything at once (H4)."""
+    lay = server.plant.validate_layout({**LAYOUT, "hut_in_yield": False})
+    slot = 300_000
+
+    def view(hut, bright=range(96, 192)):  # 8 to 16 o'clock, 0.5 kWh each
+        row = lambda i, v: {"start": i * slot, "end": (i + 1) * slot, "change": v}
+        rows = {e: [row(i, (0.5 if i in bright else 0.0) if e == METERS[0] else 0.01) for i in range(288)] for e in METERS}
+        return energy.day_view(lay, rows, [], [row(i, hut.get(i, 0.0)) for i in range(288)])
+
+    def extra(v):
+        return [round(r[2] - (6 if 96 <= i < 192 else 0), 6) for i, r in enumerate(v["curve"])]
+
+    calm = {i: 0.02 for i in range(96, 192)}
+    assert extra(view(calm)) == [0.24 if i in calm else 0 for i in range(288)]
+    # an hour without radio at noon: the step fills exactly the hour
+    gap = {**{i: v for i, v in calm.items() if not 140 <= i < 152}, 151: 0.24}
+    assert extra(view(gap)) == extra(view(calm)) and near(view(gap)["flows"]["hut"], view(calm)["flows"]["hut"])
+    # days without radio, back at noon: the sums count it all, the curve stays at the day's own level
+    v = view({144: 9.0, **{i: 0.02 for i in range(145, 192)}})
+    assert near(v["flows"]["hut"], 9.0 + 47 * 0.02) and near(energy.figures(v["flows"])["pv"], 48 + 9.0 + 47 * 0.02)
+    assert max(extra(v)) <= 0.24 and extra(v)[100] == 0.24
+    # nothing to compare with, or back only after dark: no peak either
+    assert max(extra(view({144: 9.0}))) == 0 and near(view({144: 9.0})["flows"]["hut"], 9.0)
+    v = view({**{i: 0.02 for i in range(96, 140)}, 230: 1.04})
+    assert max(extra(v)) == 0.24 and extra(v)[230] == 0 and near(v["flows"]["hut"], 96 * 0.02)
+
+
+def test_hut_in_months(c):
+    """The monthly pages use the stored hut yield; stored values stay (H1, H2)."""
+    layout(c)
+    old = get(c, "/api/state")
+    con = db.connect(os.environ["PVMON_DB"])
+    chosen = [m["month"] for m in old["months"] if not m["baseline"]][-3:]
+    con.executemany("UPDATE monthly_values SET hut_yield = 40 WHERE month = ?", [(m,) for m in chosen])
+    con.commit()
+    try:
+        assert get(c, "/api/state")["summary"] == old["summary"]
+        layout(c, hut_in_yield=False)
+        new = get(c, "/api/state")
+        for a, b in zip(new["months"], old["months"]):
+            kwh = 40 if a["month"] in chosen else 0
+            assert a["pv_yield"] == b["pv_yield"] and near(a["generation"], b["pv_yield"] + kwh) and near(a["self_use"], b["self_use"] + kwh)
+            assert near(a["revenue"], b["revenue"] + kwh * (a["price"] or 0)) and a["cost_total"] == b["cost_total"]
+            if not a["baseline"]:
+                assert near(a["total_consumption"], b["total_consumption"] + kwh)
+        gain = sum(40 * m["price"] for m in new["months"] if m["month"] in chosen)
+        assert near(new["summary"]["revenue_total"], old["summary"]["revenue_total"] + gain) and new["targets"]["check"]["ok"]
+        assert new["storage"] == old["storage"]
+        assert new["summary"]["break_even"]["month"] <= old["summary"]["break_even"]["month"]
+        for a, b in zip(new["periods"], old["periods"]):
+            assert near(a["generation"], b["pv_yield"] + a["hut_added"]) and near(sum(a["went"].values()), 1)
+        # against last year the entered value counts
+        rule = "PV-Ertrag gegen Vorjahresmonat"
+        assert [x for x in new["checks"] if x["rule"] == rule] == [x for x in old["checks"] if x["rule"] == rule]
+        # "Historie" takes the same month from "Erfassung"
+        row = next(m for m in new["months"] if m["month"] == chosen[-1])
+        assert near(energy.figures(energy.reading_flows(row))["consumption"], row["total_consumption"])
+    finally:
+        con.execute("UPDATE monthly_values SET hut_yield = NULL")
+        con.commit()
+        con.close()
+        layout(c)
 
 
 def test_unreachable(c):

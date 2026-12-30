@@ -143,7 +143,11 @@ def main():
     state = c.get("/api/state").json()
     oct_out = next(h for h in target(state, "hut")["months"] if h["month"] == "2025-10")
     assert abs(oct_out["share"] - 15.5 / (months["2025-10"]["pv_yield"] + 15.5)) < EPS
-    assert target(state, "hut")["benefit_total"] < target(state_in, "hut")["benefit_total"]
+    # and its yield comes on top (Doc 164 §15): the whole grows by exactly that
+    on_top = sum(m["hut_yield"] * m["price"] for m in state["months"] if m["hut_yield"])
+    assert on_top > 0 and abs(state["summary"]["revenue_total"] - revenue_before - on_top) < EPS
+    assert state["storage"] == state_in["storage"]
+    assert state["summary"]["break_even"]["month"] <= state_in["summary"]["break_even"]["month"]
     assert_parts_add_up(state)
 
     # projections: seasonal like the whole for PV and hut, only with 12 months of data
