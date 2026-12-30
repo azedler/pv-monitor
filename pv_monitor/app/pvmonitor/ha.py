@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+from datetime import datetime
 
 import aiohttp
 
@@ -157,6 +158,10 @@ async def statistics(statistic_ids, start_iso, end_iso, period):
 
     Each row has ``start``/``end`` in epoch milliseconds and ``change`` (meters)
     or ``mean`` (measurements), whichever the statistic carries.
+
+    For the periods day and month Home Assistant rounds the end up, so a range
+    that ends at midnight also brings the bucket that starts there. Buckets
+    from the end on are dropped: the end is exclusive for every period.
     """
     ids = sorted(set(statistic_ids))
     if not ids:
@@ -170,7 +175,8 @@ async def statistics(statistic_ids, start_iso, end_iso, period):
         "types": ["change", "mean"],
         "units": {"energy": "kWh", "power": "W"},
     }])
-    return result or {}
+    end_ms = datetime.fromisoformat(end_iso).timestamp() * 1000
+    return {i: [r for r in rows if r["start"] < end_ms] for i, rows in (result or {}).items()}
 
 
 async def get_state(entity_id):

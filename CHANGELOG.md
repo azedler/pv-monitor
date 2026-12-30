@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.11.23 (30.12.2026)
+
+- Fix (Doc 162 §5.8): month and year figures no longer include the first day of
+  the next month or the first month of the next year. Home Assistant rounds the
+  end of such a query up, so a finished period came back with one bucket too
+  many. This affected the plant picture for a month or a year and the suggested
+  monthly values (PV yield, battery) when entering a month. The day view and the
+  hut's monthly yield were not affected.
+- Values that were already saved are not changed by the update.
+
 ## 0.11.22 (23.12.2026)
 
 - Roof card (Doc 155 §37): on a narrow card the best hour of the CO2 line now

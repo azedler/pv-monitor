@@ -168,6 +168,12 @@ async def websocket(request):
             continue
         start = datetime.fromisoformat(data["start_time"])
         end = datetime.fromisoformat(data["end_time"])
+        # like the real one: for days and months the end is rounded up past the
+        # bucket it falls in, so an end at midnight also returns the next bucket
+        if data["period"] == "day":
+            end = end.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+        elif data["period"] == "month":
+            end = (end.replace(day=1, hour=0, minute=0, second=0, microsecond=0) + timedelta(days=32)).replace(day=1)
         result = {
             e: _rows(e, start, end, data["period"])
             for e in data["statistic_ids"]

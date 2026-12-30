@@ -7,6 +7,7 @@ Run: python3 tests/test_plant.py
 import os
 import sys
 import tempfile
+from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -177,6 +178,11 @@ def test_history(c):
 
     year = c.get("/api/plant/history?period=year&date=2026-06-15").json()
     assert fake_ha.requests_seen[-1]["period"] == "month" and len(year["steps"]) == 12
+    # the bucket Home Assistant adds after the end is in neither the steps nor the sum
+    last = {"month": month, "year": year}
+    for key, end in (("month", "2026-07-01T00:00:00+02:00"), ("year", "2027-01-01T00:00:00+01:00")):
+        assert all(s["start"] < datetime.fromisoformat(end).timestamp() * 1000 for s in last[key]["steps"]), key
+    assert near({s["id"]: s for s in year["strings"]}["a"]["value"], 24.0 * 365, 1.0)
 
     assert c.get("/api/plant/history?period=week&date=2026-06-15").status_code == 400
     assert c.get("/api/plant/history?period=day&date=15.06.2026").status_code == 400
