@@ -17,6 +17,7 @@ const Plant = (() => {
   let draft = null;
   let brush = null;
   let known = null; // entities offered by Home Assistant
+  let suggestion = {}; // forecast sensors that carry a course over the day
   let idCounter = 0;
 
   const ICONS = ["🔌", "🌡️", "🚗", "🧺", "🌀", "🏊", "🍳", "♨️", "💡", "🖥️", "❄️", "🚿"];
@@ -298,6 +299,13 @@ const Plant = (() => {
   const entityInput = (path, value, label) =>
     `<label>${label}<input data-p="${path}" list="ents" value="${esc(value || "")}" placeholder="sensor.…" autocapitalize="off" autocomplete="off" spellcheck="false"></label>`;
 
+  /** Offers the sensors with half-hour values while a field is still empty. */
+  function curveHint() {
+    const open = Object.keys(suggestion).filter((k) => suggestion[k] && !draft[k]);
+    if (!open.length) return "";
+    return `<button type="button" class="secondary" data-act="use-curve">Vorschlag übernehmen</button><span class="muted">Gefunden: ${open.map((k) => esc(suggestion[k])).join(", ")}</span>`;
+  }
+
   function renderSetup() {
     const el = $("#setup");
     if (!draft) return;
@@ -365,9 +373,12 @@ const Plant = (() => {
         ${entityInput("yield_entity", draft.yield_entity, "Zähler PV-Ertrag gesamt")}
         ${entityInput("forecast_today_entity", draft.forecast_today_entity, "Prognose heute (kWh)")}
         ${entityInput("forecast_tomorrow_entity", draft.forecast_tomorrow_entity, "Prognose morgen (kWh)")}
+        ${entityInput("forecast_curve_today_entity", draft.forecast_curve_today_entity, "Solcast heute (Verlauf)")}
+        ${entityInput("forecast_curve_tomorrow_entity", draft.forecast_curve_tomorrow_entity, "Solcast morgen (Verlauf)")}
+        <div id="curve-hint" class="actions">${curveHint()}</div>
         ${entityInput("hut_entity", draft.hut_entity, "Zähler Ertrag Hundehütte (kWh)")}
         <label class="check"><input type="checkbox" data-p="hut_in_yield" ${draft.hut_in_yield !== false ? "checked" : ""}> Der Monatswert PV-Ertrag enthält die Hundehütte schon</label>
-      </form><p class="muted">Aus dem Zähler und den Batteriezählern unten füllt „Erfassung“ PV-Ertrag und Batteriewerte selbst aus. Die Prognose erscheint auf der Seite „Anlage“. Der Zähler der Hundehütte liefert ihren Anteil am Erlös in „Wirtschaft“; dafür muss er ein Zählerstand sein (Gesamtenergie), keine Leistung.</p></div>
+      </form><p class="muted">Aus dem Zähler und den Batteriezählern unten füllt „Erfassung“ PV-Ertrag und Batteriewerte selbst aus. Die Prognose in kWh erscheint auf der Seite „Anlage“, der Verlauf von Solcast als gestrichelte Linie auf der Seite „Heute“. Der Zähler der Hundehütte liefert ihren Anteil am Erlös in „Wirtschaft“; dafür muss er ein Zählerstand sein (Gesamtenergie), keine Leistung.</p></div>
       <h2>1. Strings</h2>${strings}
       <p><button class="secondary" data-act="add-string">String hinzufügen</button></p>
       <h2>2. Dachflächen</h2>${draft.strings.length ? "" : '<p class="muted">Lege zuerst die Strings an.</p>'}${areas}
@@ -437,13 +448,14 @@ const Plant = (() => {
       const kind = !draft.devices.some((d) => d.kind === "grid") ? "grid" : !draft.devices.some((d) => d.kind === "battery") ? "battery" : "consumer";
       draft.devices.push({ id: newId("d"), kind, name: { grid: "Netz", battery: "Batterie", consumer: "Verbraucher" }[kind], icon: "🔌", power_entity: null, power_entity_2: null, energy_entity: null, energy_entity_2: null, soc_entity: null, invert: false });
     } else if (act === "del-device") draft.devices.splice(i, 1);
+    else if (act === "use-curve") Object.keys(suggestion).forEach((k) => (draft[k] = draft[k] || suggestion[k]));
     else if (act === "export") {
       $("#layout-json").value = JSON.stringify(draft, null, 1);
       return;
     } else if (act === "import") {
       try {
         const doc = JSON.parse($("#layout-json").value);
-        draft = { areas: doc.areas || [], strings: doc.strings || [], devices: doc.devices || [], yield_entity: doc.yield_entity || null, hut_entity: doc.hut_entity || null, hut_in_yield: doc.hut_in_yield !== false, forecast_today_entity: doc.forecast_today_entity || null, forecast_tomorrow_entity: doc.forecast_tomorrow_entity || null };
+        draft = { areas: doc.areas || [], strings: doc.strings || [], devices: doc.devices || [], yield_entity: doc.yield_entity || null, hut_entity: doc.hut_entity || null, hut_in_yield: doc.hut_in_yield !== false, forecast_today_entity: doc.forecast_today_entity || null, forecast_tomorrow_entity: doc.forecast_tomorrow_entity || null, forecast_curve_today_entity: doc.forecast_curve_today_entity || null, forecast_curve_tomorrow_entity: doc.forecast_curve_tomorrow_entity || null };
         showError("");
       } catch (err) {
         return showError("Der Text ist kein gültiges JSON.");
@@ -486,7 +498,7 @@ const Plant = (() => {
       layout = { areas: [], strings: [], devices: [], yield_entity: null, hut_entity: null, hut_in_yield: false };
       showError(err.message);
     }
-    onTab(document.querySelector("#tabs button.active").dataset.tab);
+    onTab(document.querySelector("#tabs [data-tab].active").dataset.tab);
   }
 
   function onTab(tab) {
@@ -501,8 +513,10 @@ const Plant = (() => {
         api("GET", "api/plant/entities")
           .then((r) => {
             known = r.entities;
+            suggestion = r.suggestion || {};
             if (!$("#setup").hidden) {
               $("#ents").innerHTML = known.map((e) => `<option value="${esc(e.entity_id)}">${esc(e.name)} (${esc(e.unit)})</option>`).join("");
+              $("#curve-hint").innerHTML = curveHint();
               $("#setup > p.muted").textContent = `${known.length} Sensoren aus Home Assistant stehen zur Auswahl.`;
             }
           })
@@ -522,3 +536,4 @@ const Plant = (() => {
 })();
 
 Plant.init();
+Energy.onTab("today"); // the start page

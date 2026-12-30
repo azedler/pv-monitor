@@ -58,7 +58,7 @@
 }
 
 * { box-sizing: border-box; }
-html { background: var(--bg); }
+html { background: var(--bg); scrollbar-gutter: stable; }
 body {
   margin: 0; color: var(--text); min-height: 100vh;
   background: radial-gradient(1200px 700px at 30% -10%, var(--bg-glow) 0%, var(--bg) 60%) no-repeat, var(--bg);
@@ -91,7 +91,26 @@ nav#tabs .sep { flex: none; width: 1px; margin: 8px 4px; background: var(--line)
 /* brand and theme switch share the first row, the page pills take the second */
 #theme { margin-left: auto; order: 2; }
 nav#tabs { order: 3; flex: 1 1 100%; width: max-content; max-width: max-content; }
-@media (max-width: 1180px) { nav#tabs { max-width: 100%; } }
+#more { display: none; }
+#more-list { display: contents; }
+@media (max-width: 1280px) { nav#tabs button { padding: 10px 12px; } }
+/* no room for all pages: the rarely used ones move behind "Mehr" */
+@media (max-width: 1130px) {
+  nav#tabs { position: relative; overflow: visible; max-width: 100%; }
+  #more { display: block; }
+  #more::after { content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 0 3px 6px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+  #more-list { display: none; position: absolute; right: 0; top: calc(100% + 6px); z-index: 10; min-width: 200px; padding: 6px; flex-direction: column; background: var(--card); border: 1px solid var(--line); border-radius: 18px; box-shadow: 0 12px 32px rgba(0,0,0,.28); }
+  #more-list.open { display: flex; }
+  #more-list button { text-align: left; border-radius: 12px !important; }
+  nav#tabs #more-list .sep { width: auto; height: 1px; margin: 4px 8px; }
+}
+@media (max-width: 480px) {
+  nav#tabs { gap: 0; padding: 4px; width: 100%; max-width: 100%; justify-content: space-between; }
+  nav#tabs button { padding: 10px 9px; font-size: 14px; }
+  #more-list button { padding: 10px 14px; font-size: 15px; }
+  #theme button { padding: 0 8px; }
+  #hist-read { min-height: 42px; }
+}
 #theme button[aria-pressed="true"] { background: var(--chip); color: var(--sun-deep); }
 
 #error { max-width: 1312px; margin: 12px auto; padding: 12px 16px; border-radius: 14px; background: var(--warn-bg); color: var(--warn); }
@@ -156,6 +175,55 @@ svg .num { font-family: "Space Grotesk", sans-serif; }
 .cmp td.grid { color: var(--grid-ink); }
 .cmp tbody { font-family: "Space Grotesk", sans-serif; }
 .cmp tbody th { font: 500 16px Inter, sans-serif; color: var(--text2); text-align: left; }
+
+/* Heute and Historie */
+.pagehead.tight { gap: 14px; }
+.pagehead.tight h1 { font-size: clamp(30px, 4vw, 40px); line-height: 1.15; }
+.pagehead.tight .lead { gap: 6px; flex: 1 1 260px; }
+.pagehead .day { font-size: 15px; font-weight: 500; color: var(--sun-ink); }
+.seg.even { display: flex; flex: 1 1 300px; max-width: 460px; flex-wrap: nowrap; gap: 3px; }
+.seg.even button { flex: 1 1 0; min-width: 0; padding: 0 6px; font-size: 15px; font-weight: 600; }
+.panel.slim { padding: 18px; border-radius: 24px; gap: 12px; }
+.panel.slim h2 { font: 500 15px Inter, sans-serif; color: var(--text2); }
+.panel.slim .head { gap: 4px 16px; }
+.panel.slim p { margin: 0; }
+.read { font-size: 14px; font-weight: 600; min-height: 21px; font-variant-numeric: tabular-nums; }
+.lack { color: var(--muted); font-size: 15px; }
+.cards3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 18px; }
+.figure { display: flex; align-items: baseline; gap: 8px; }
+.figure b { font: 700 40px/1 "Space Grotesk", Inter, sans-serif; font-variant-numeric: tabular-nums; }
+.figure span { color: var(--muted); }
+.figure.sun b { color: var(--sun-ink); }
+.duo { display: flex; gap: 3px; height: 14px; }
+.duo i { border-radius: 7px; min-width: 4px; }
+.duo-legend { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; }
+.duo-legend div { display: flex; flex-direction: column; gap: 3px; }
+.duo-legend div:last-child { text-align: right; }
+.duo-legend span { color: var(--muted); }
+.duo-legend b { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.pager { width: 100%; max-width: 560px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.pager > span { flex: 1; display: flex; flex-direction: column; text-align: center; }
+.pager b { font: 700 20px "Space Grotesk", Inter, sans-serif; color: var(--sun-ink); }
+.pager small { color: var(--muted); font-size: 13px; }
+.pager button { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--nav); color: var(--text); cursor: pointer; }
+.pager button:disabled { background: none; color: var(--faint); }
+svg.scrub { touch-action: pan-y; cursor: crosshair; }
+#day-chart svg, #hist-chart svg, #soc-chart svg { display: block; }
+#day-chart, #hist-chart, #soc-chart { min-width: 0; overflow: hidden; }
+.ax { fill: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.gl { stroke: var(--line); }
+.ln { fill: none; stroke-width: 2; stroke-linejoin: round; }
+.bandgrid { display: grid; grid-template-columns: auto repeat(12, minmax(0, 1fr)); gap: 3px; align-items: center; font-size: 12px; }
+.bandgrid span { color: var(--muted); padding-right: 4px; }
+.bandgrid em { font-style: normal; color: var(--muted); text-align: center; }
+.bandgrid b { display: grid; place-items: center; height: 30px; border-radius: 6px; font: 600 11px "Space Grotesk", Inter, sans-serif; }
+.bandgrid b.pre { outline: 1px dashed var(--muted); outline-offset: -1px; }
+.cmpgrid { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 4px 6px; text-align: right; font-variant-numeric: tabular-nums; }
+.cmpgrid em { font-style: normal; font-size: 12px; color: var(--muted); align-self: end; overflow-wrap: anywhere; }
+.cmpgrid span { grid-column: 1 / -1; text-align: left; font-size: 13px; color: var(--text2); padding-top: 6px; border-top: 1px solid var(--line-soft); }
+.cmpgrid b { font: 500 14px "Space Grotesk", Inter, sans-serif; }
+.cmpgrid b.now { color: var(--sun-ink); }
+.cmpgrid b.grid { color: var(--grid-ink); }
 
 /* the tools pages (Wirtschaft, Auswertungen, Erfassung, Tarife, Investitionen, Einrichtung) */
 main h2 { font-size: 22px; font-weight: 500; margin: 8px 0 0; }

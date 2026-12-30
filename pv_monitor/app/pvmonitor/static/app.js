@@ -61,7 +61,7 @@ async function run(fn) {
 function formData(form) {
   const out = {};
   for (const el of form.elements) {
-    if (!el.name) continue;
+    if (!el.name || el.disabled) continue; // a field that is not shown is not sent
     if (el.value === "") out[el.name] = null;
     else if (el.type === "number") out[el.name] = Number(el.value);
     else out[el.name] = el.value;
@@ -499,7 +499,7 @@ function renderMonths() {
         <label>Abgelesen am<input name="reading_date" type="date" value="${today}"></label>
         <label>Zählerstand Hausstrom<input name="grid_reading" type="number" step="any" inputmode="decimal" required></label>
         <label>Zählerstand Einspeisung<input name="feed_reading" type="number" step="any" inputmode="decimal" required></label>
-        ${hasHeat ? '<label>Zählerstand Wärmestrom<input name="heat_reading" type="number" step="any" inputmode="decimal"></label>' : ""}
+        <label id="heat-field" hidden>Zählerstand Wärmestrom<input name="heat_reading" type="number" step="any" inputmode="decimal" disabled></label>
         <label>PV-Ertrag (kWh)<input name="pv_yield" type="number" step="any" inputmode="decimal" required></label>
         <label>Batterie geladen (kWh)<input name="battery_charged" type="number" step="any" inputmode="decimal"></label>
         <label>Batterie entladen (kWh)<input name="battery_discharged" type="number" step="any" inputmode="decimal"></label>
@@ -537,7 +537,33 @@ function renderMonths() {
   // PV yield and battery values come from Home Assistant; they stay editable
   // and a value typed by hand is never overwritten.
   const AUTO = { pv_yield: "PV-Ertrag", battery_charged: "Batterie geladen", battery_discharged: "Batterie entladen", hut_yield: "Ertrag Hundehütte" };
-  for (const key of Object.keys(AUTO)) form.elements[key].addEventListener("input", (ev) => delete ev.target.dataset.auto);
+  for (const input of form.elements)
+    input.addEventListener("input", () => {
+      delete input.dataset.auto;
+      delete input.dataset.stored;
+    });
+  const FIELDS = ["reading_date", "grid_reading", "feed_reading", "heat_reading", "pv_yield", "battery_charged", "battery_discharged", "hut_yield"];
+  // The heat meter's field shows while the meter is in use, and for an older
+  // month that has a reading, so that the reading can be seen and corrected.
+  const showHeat = (m) => {
+    const show = hasHeat || (m && m.heat_reading != null);
+    $("#heat-field").hidden = !show;
+    form.elements.heat_reading.disabled = !show;
+  };
+  /** Puts a stored month into the form; what was typed by hand stays unless ``all``. */
+  const fillStored = (m, all) => {
+    showHeat(m);
+    for (const key of FIELDS) {
+      const input = form.elements[key];
+      if (!all && input.value !== "" && !input.dataset.auto && !input.dataset.stored) continue;
+      if (!m && !input.dataset.stored) continue; // a suggestion: suggest() renews it
+      input.value = (m && m[key]) ?? "";
+      delete input.dataset.auto;
+      delete input.dataset.stored;
+      if (m && m[key] != null) input.dataset.stored = "1";
+    }
+  };
+  showHeat(null);
   const suggest = async () => {
     const month = form.elements.month.value;
     const note = $("#month-auto");
@@ -566,7 +592,11 @@ function renderMonths() {
       ? `${filled.join(", ")} für ${monthLabel(month)} aus Home Assistant übernommen.` + (res.complete ? "" : " Der Monat läuft noch, die Werte sind ein Zwischenstand.")
       : "";
   };
-  form.elements.month.addEventListener("change", suggest);
+  form.elements.month.addEventListener("change", () => {
+    // a month that exists already is changed, not entered anew
+    fillStored(state.months.find((x) => x.month === form.elements.month.value), false);
+    suggest();
+  });
   suggest();
   form.addEventListener("submit", (ev) => {
     ev.preventDefault();
@@ -582,9 +612,8 @@ function renderMonths() {
   el.querySelectorAll("[data-edit-month]").forEach((btn) =>
     btn.addEventListener("click", () => {
       const m = state.months.find((x) => x.month === btn.dataset.editMonth);
-      for (const key of ["month", "reading_date", "grid_reading", "feed_reading", "heat_reading", "pv_yield", "battery_charged", "battery_discharged", "hut_yield"]) {
-        if (form.elements[key]) form.elements[key].value = m[key] ?? "";
-      }
+      form.elements.month.value = m.month;
+      fillStored(m, true);
       $("#month-confirm").innerHTML = "";
       form.scrollIntoView({ behavior: "smooth" });
     })
@@ -598,7 +627,7 @@ function renderConfirm(result) {
   $("#month-confirm").innerHTML = `
     <h2>${monthLabel(m.month)} bestätigen</h2>
     <div class="tiles">
-      ${tile("Zählerstand Hausstrom", num(m.grid_reading, 0), m.baseline ? "Startwert" : `Bezug ${num(m.grid_kwh)} kWh`)}
+      ${tile("Zählerstand Hausstrom", num(m.grid_reading, 0), m.baseline ? "Startwert" : `Bezug ${num(m.grid_kwh + m.heat_kwh)} kWh${m.heat_kwh ? `, davon Wärmestrom ${num(m.heat_kwh)}` : ""}`)}
       ${tile("Zählerstand Einspeisung", num(m.feed_reading, 0), m.baseline ? "Startwert" : `Einspeisung ${num(m.feed_kwh)} kWh`)}
       ${tile("PV-Ertrag", num(m.pv_yield) + " kWh", `selbst genutzt ${num(m.self_use)} kWh`, "sun")}
       ${tile("Erlös", eur(m.revenue), `Autarkie ${pct(m.autarky)}`, "gain")}
@@ -871,6 +900,7 @@ new MutationObserver(() => document.querySelectorAll("main .scroll:not([data-edg
 
 function render() {
   Story.render();
+  Energy.refresh();
   renderOverview();
   if (chartsVisible()) renderCharts();
   renderMonths();
@@ -878,21 +908,36 @@ function render() {
   renderInvestments();
 }
 
-document.querySelectorAll("#tabs button").forEach((btn) =>
+// On narrow screens the rarely used pages sit behind "Mehr" (style.css).
+function openMore(open) {
+  $("#more-list").classList.toggle("open", open);
+  $("#more").setAttribute("aria-expanded", String(open));
+}
+$("#more").addEventListener("click", () => openMore(!$("#more-list").classList.contains("open")));
+document.addEventListener("click", (ev) => ev.target.closest("#tabs") || openMore(false));
+document.addEventListener("keydown", (ev) => ev.key === "Escape" && openMore(false));
+
+document.querySelectorAll("#tabs [data-tab]").forEach((btn) =>
   btn.addEventListener("click", () => {
-    document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("active", b === btn));
+    openMore(false);
+    document.querySelectorAll("#tabs [data-tab]").forEach((b) => b.classList.toggle("active", b === btn));
+    $("#more").classList.toggle("active", $("#more-list").contains(btn));
     document.querySelectorAll("main > section").forEach((s) => (s.hidden = s.id !== btn.dataset.tab));
     // charts measure their container, so they are drawn once it is visible
     if (state && chartsVisible()) renderCharts();
     if (state && btn.dataset.tab === "overview") drawOverviewCharts();
     Plant.onTab(btn.dataset.tab);
+    Energy.onTab(btn.dataset.tab);
   })
 );
 
-run(async () => {
-  state = await api("GET", "api/state");
-  render();
-});
+// Only once all scripts have run: a quick answer must not find half the app.
+document.addEventListener("DOMContentLoaded", () =>
+  run(async () => {
+    state = await api("GET", "api/state");
+    render();
+  })
+);
 
 let resizeTimer = null;
 window.addEventListener("resize", () => {

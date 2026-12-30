@@ -21,9 +21,12 @@
     PV Monitor
   </p>
   <nav id="tabs" aria-label="Bereiche">
-    <button data-tab="year" class="active">Jahr</button>
-    <button data-tab="trend">Monate</button>
+    <button data-tab="today" class="active">Heute</button>
+    <button data-tab="history">Historie</button>
+    <button data-tab="year">Jahr</button>
     <button data-tab="storage">Speicher</button>
+    <button id="more" type="button" aria-expanded="false" aria-controls="more-list">Mehr</button>
+    <div id="more-list">
     <button data-tab="plant">Anlage</button>
     <span class="sep" aria-hidden="true"></span>
     <button data-tab="overview">Wirtschaft</button>
@@ -32,6 +35,7 @@
     <button data-tab="tariffs">Tarife</button>
     <button data-tab="investments">Investitionen</button>
     <button data-tab="setup">Einrichtung</button>
+    </div>
   </nav>
   <div id="theme" class="seg" role="group" aria-label="Darstellung">
     <button type="button" data-theme-choice="auto">Auto</button>
@@ -41,8 +45,9 @@
 </header>
 <div id="error" role="alert" hidden></div>
 <main>
-  <section id="year"></section>
-  <section id="trend" hidden></section>
+  <section id="today"></section>
+  <section id="history" hidden></section>
+  <section id="year" hidden></section>
   <section id="storage" hidden></section>
   <section id="plant" hidden></section>
   <section id="overview" hidden></section>
@@ -55,6 +60,7 @@
 <script src="charts.js"></script>
 <script src="app.js"></script>
 <script src="story.js"></script>
+<script src="energy.js"></script>
 <script src="plant.js"></script>
 </body>
 </html>

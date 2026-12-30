@@ -7,7 +7,8 @@ Run standalone for manual work: python3 tests/fake_ha.py [port]
 import math
 import sys
 import threading
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from aiohttp import web
 
@@ -55,6 +56,14 @@ DAILY_KWH = {
 }
 PEAK_W = {"sensor.string_c_power": 2400.0, "sensor.hut_1_power": 300.0, "sensor.wallbox_power": 0.0}
 
+# mean of a percentage sensor
+MEAN_PCT = {"sensor.battery_soc": 64.0}
+# first moment an entity has statistics from, and from when 5-minute rows are kept
+STATS_SINCE = {}
+FIVE_MINUTES_SINCE = {}
+# further attributes of a state, e.g. Solcast's detailedForecast
+ATTRIBUTES = {}
+
 requests_seen = []
 # states set through POST /api/states (they vanish on a "restart": clear())
 POSTED = {}
@@ -71,7 +80,7 @@ def _state(entity_id):
     attrs = {"friendly_name": entity_id.split(".")[1].replace("_", " ").title()}
     if unit:
         attrs["unit_of_measurement"] = unit
-    return {"entity_id": entity_id, "state": state, "attributes": attrs}
+    return {"entity_id": entity_id, "state": state, "attributes": {**attrs, **ATTRIBUTES.get(entity_id, {})}}
 
 
 def _authorized(request):
@@ -118,19 +127,34 @@ def _sun(hour):
 
 def _rows(entity_id, start, end, period):
     step = {"5minute": timedelta(minutes=5), "hour": timedelta(hours=1), "day": timedelta(days=1)}.get(period)
+    # days and months follow the local calendar, hours and minutes the real time
+    zone = ZoneInfo(TIME_ZONE) if period in ("day", "month") else timezone.utc
+    start, end = start.astimezone(zone), end.astimezone(zone)
+    since = STATS_SINCE.get(entity_id)
+    if period == "5minute" and FIVE_MINUTES_SINCE.get("all"):
+        since = max(filter(None, (since, FIVE_MINUTES_SINCE["all"])))
+    if since:
+        start = max(start, since.astimezone(zone))
+        if period == "day":
+            start = start.replace(hour=0, minute=0)
+        elif period == "month":
+            start = start.replace(day=1, hour=0, minute=0)
     rows, cur = [], start
     while cur < end:
         if step:
             nxt = cur + step
         else:  # month
             nxt = (cur.replace(day=1) + timedelta(days=32)).replace(day=1)
-        hours = (nxt - cur).total_seconds() / 3600
-        share = _sun(cur.hour) * hours if period in ("hour", "5minute") else hours / 24
+        hours = (nxt.timestamp() - cur.timestamp()) / 3600
+        hour = cur.astimezone(ZoneInfo(TIME_ZONE)).hour
+        share = _sun(hour) * hours if period in ("hour", "5minute") else hours / 24
         row = {"start": int(cur.timestamp() * 1000), "end": int(nxt.timestamp() * 1000)}
         if entity_id in DAILY_KWH:
             row["change"] = DAILY_KWH[entity_id] * share
+        elif entity_id in MEAN_PCT:
+            row["mean"] = MEAN_PCT[entity_id]
         else:
-            row["mean"] = PEAK_W[entity_id] * (_sun(cur.hour) * 7.596 if period in ("hour", "5minute") else 0.25)
+            row["mean"] = PEAK_W[entity_id] * (_sun(hour) * 7.596 if period in ("hour", "5minute") else 0.25)
         rows.append(row)
         cur = nxt
     return rows
@@ -174,10 +198,11 @@ async def websocket(request):
             end = end.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
         elif data["period"] == "month":
             end = (end.replace(day=1, hour=0, minute=0, second=0, microsecond=0) + timedelta(days=32)).replace(day=1)
+        # aggregation in the real one starts at the bucket the start falls in
         result = {
             e: _rows(e, start, end, data["period"])
             for e in data["statistic_ids"]
-            if e in DAILY_KWH or e in PEAK_W
+            if e in DAILY_KWH or e in PEAK_W or e in MEAN_PCT
         }
         await ws.send_json({"id": data["id"], "type": "result", "success": True, "result": result})
     return ws

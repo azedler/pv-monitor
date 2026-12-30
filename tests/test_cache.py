@@ -44,7 +44,7 @@ def test_release_version():
         # every script and style sheet of the page, each with the version
         assert sorted(n for n, _ in refs) == sorted(LOCAL_REFS), refs
         assert all(v == "0.11.1" for _, v in refs), refs
-    assert set(LOCAL_REFS) >= {"style.css", "app.js", "story.js", "plant.js", "charts.js"}
+    assert set(LOCAL_REFS) >= {"style.css", "app.js", "story.js", "energy.js", "plant.js", "charts.js"}
     # the versioned addresses are served
     for name in LOCAL_REFS:
         assert c.get(f"/{name}?v=0.11.1").status_code == 200, name

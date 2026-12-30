@@ -11,7 +11,7 @@ import os
 import re
 import time
 from contextlib import closing
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from starlette.applications import Starlette
@@ -21,7 +21,7 @@ from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import calc, db, ha, plant, publish
+from . import calc, db, energy, ha, plant, publish
 
 STATIC = Path(__file__).parent / "static"
 INGRESS_PROXY = "172.30.32.2"
@@ -38,6 +38,12 @@ class Invalid(ValueError):
 def _today() -> str:
     """Today as YYYY-MM-DD; PVMON_TODAY pins it for tests."""
     return os.environ.get("PVMON_TODAY") or date.today().isoformat()
+
+
+def _now(tz) -> datetime:
+    """The current moment in ``tz``; PVMON_NOW pins it for tests."""
+    pinned = os.environ.get("PVMON_NOW")
+    return datetime.fromisoformat(pinned).astimezone(tz) if pinned else datetime.now(tz)
 
 
 def db_path() -> str:
@@ -136,7 +142,10 @@ def clean_tariff(data, plant_kwp=None):
     }
 
 
-def clean_month(data):
+def clean_month(data, stored=None):
+    """A month's entry, checked. Fields the request does not contain keep the
+    value that is ``stored``; only a field sent empty is cleared."""
+    data = {**(stored or {}), **data}
     return {
         "reading_date": _date(data, "reading_date"),
         "grid_reading": _number(data, "grid_reading", required=True),
@@ -149,6 +158,18 @@ def clean_month(data):
     }
 
 
+def _tariffs(con):
+    """Tariffs with the staged feed-in rate worked out, and the pricing mode."""
+    tariffs = db.rows(con, "SELECT * FROM tariffs ORDER BY kind, valid_from")
+    kwp = _plant_kwp(con)
+    for t in tariffs:
+        # a staged feed-in rate is a formula: it follows the plant's power
+        t["computed"] = t["kind"] == calc.FEED_IN and t["rate_to_10"] is not None and t["rate_10_40"] is not None
+        if t["computed"]:
+            t["energy_price"] = calc.feed_in_mix(t["rate_to_10"], t["rate_10_40"], kwp)
+    return tariffs, db.get_setting(con, "tariff_mode", DEFAULT_MODE)
+
+
 def build_state(con, candidate=None):
     """Everything the frontend shows, freshly derived.
 
@@ -158,15 +179,9 @@ def build_state(con, candidate=None):
     months = db.month_rows(con)
     if candidate is not None:
         months = [m for m in months if m["month"] != candidate["month"]] + [candidate]
-    tariffs = db.rows(con, "SELECT * FROM tariffs ORDER BY kind, valid_from")
+    tariffs, mode = _tariffs(con)
     investments = db.rows(con, "SELECT * FROM investments ORDER BY date IS NULL, date, id")
-    mode = db.get_setting(con, "tariff_mode", DEFAULT_MODE)
     kwp = _plant_kwp(con)
-    for t in tariffs:
-        # a staged feed-in rate is a formula: it follows the plant's power
-        t["computed"] = t["kind"] == calc.FEED_IN and t["rate_to_10"] is not None and t["rate_10_40"] is not None
-        if t["computed"]:
-            t["energy_price"] = calc.feed_in_mix(t["rate_to_10"], t["rate_10_40"], kwp)
     derived = calc.derive_months(months, tariffs, investments, mode)
     summary = calc.summarize(derived, investments)
     storage = calc.storage_economics(derived, investments)
@@ -269,14 +284,20 @@ def _month_param(request):
     return month
 
 
+def _stored_month(con, month):
+    return next((m for m in db.month_rows(con) if m["month"] == month), None)
+
+
 def save_month(con, request, body):
-    db.save_month(con, _month_param(request), clean_month(body))
+    month = _month_param(request)
+    entry = clean_month(body, _stored_month(con, month))
+    db.save_month(con, month, {k: v for k, v in entry.items() if k in body})
 
 
 def check_month(con, request, body):
     """Plausibility of an entry that is not saved yet."""
     month = _month_param(request)
-    candidate = dict(clean_month(body), month=month)
+    candidate = dict(clean_month(body, _stored_month(con, month)), month=month)
     state = build_state(con, candidate)
     row = next(m for m in state["months"] if m["month"] == month)
     con.rollback()
@@ -390,7 +411,13 @@ def ha_endpoint(fn):
 
 
 async def plant_entities(request):
-    return {"entities": await ha.entities()}
+    """The sensors to pick from, and a suggestion for the forecast's course."""
+    tz = plant.zone(await ha.time_zone())
+    found = await ha.entities(lambda attrs: {"curve": energy.curve_day(attrs, tz)})
+    today = _now(tz).date()
+    days = dict(zip(plant.CURVE_KEYS, (today.isoformat(), (today + timedelta(days=1)).isoformat())))
+    suggestion = {key: next((e["entity_id"] for e in found if e["curve"] == day), None) for key, day in days.items()}
+    return {"entities": [{k: v for k, v in e.items() if k != "curve"} for e in found], "suggestion": suggestion}
 
 
 async def plant_live(request):
@@ -427,8 +454,9 @@ async def _yield_today(layout):
     if cached and time.monotonic() - cached[0] < 60:
         return cached[1]
     tz = await ha.time_zone()
-    start, _ = plant.period_range("day", datetime.now(plant.zone(tz)).strftime("%Y-%m-%d"), tz)
-    rows = await ha.statistics(sources, start.isoformat(), datetime.now(start.tzinfo).isoformat(), "5minute")
+    now = _now(plant.zone(tz))
+    start, _ = plant.period_range("day", now.strftime("%Y-%m-%d"), tz)
+    rows = await ha.statistics(sources, start.isoformat(), now.isoformat(), "5minute")
     parts = [ha.row_energy_kwh(r) for e in sources for r in rows.get(e, [])]
     parts = [p for p in parts if p is not None]
     if not rows:
@@ -472,6 +500,181 @@ async def plant_history(request):
         }
         for start_ms in sorted(buckets)
     ]
+    return result
+
+
+# ------------------------------------------------------------ Heute, Historie
+
+DAYS = {"yesterday": -1, "today": 0, "tomorrow": 1}
+
+
+async def day_page(request):
+    """Curve, sums and forecast of yesterday, today or tomorrow."""
+    which = request.query_params.get("day", "today")
+    if which not in DAYS:
+        raise plant.Invalid("Tag muss yesterday, today oder tomorrow sein")
+    with closing(db.connect(db_path())) as con:
+        layout = load_layout(con)
+        tariffs, mode = _tariffs(con)
+    tz_name = await ha.time_zone()
+    now = _now(plant.zone(tz_name))
+    day = (now.date() + timedelta(days=DAYS[which])).isoformat()
+    start, end = plant.period_range("day", day, tz_name)
+    result = {
+        "day": which, "date": day, "tz": tz_name, "start": energy._ms(start), "end": energy._ms(end),
+        "now": energy._ms(now), "ticks": energy.day_ticks(start, end), "configured": bool(plant.month_sources(layout)["pv_yield"]),
+    }
+    if which != "yesterday":
+        entity = layout.get(plant.CURVE_KEYS[DAYS[which]])
+        if entity:
+            result["forecast"] = energy.forecast(await ha.get_state(entity), start, end, now if which == "today" else None)
+        else:
+            result["forecast"] = {"hint": "Für die Prognose ist noch keine Quelle gewählt. Unter Einrichtung, Abschnitt „Ertrag und Prognose“, „Vorschlag übernehmen“ antippen und speichern."}
+    if which == "tomorrow":
+        result["today_pv"] = await _yield_today(layout)
+        return result
+    parts = energy.sources(layout)
+    ids = energy.entity_ids(parts)
+    soc = (energy._device(layout, "battery") or {}).get("soc_entity")
+    until = min(end, now)
+    wanted = ids | ({soc} if soc else set())
+    rows = await ha.statistics(wanted, start.isoformat(), until.isoformat(), "5minute")
+    result["step"] = "5minute"
+    if which == "yesterday" and not any(rows.get(e) for e in ids):
+        # five-minute values are kept for about ten days, hourly ones for good
+        rows = await ha.statistics(wanted, start.isoformat(), until.isoformat(), "hour")
+        result["step"] = "hour"
+    view = energy.day_view(layout, {e: rows.get(e, []) for e in ids}, rows.get(soc, []) if soc else [])
+    flows = view.pop("flows")
+    prices = [calc.day_price(tariffs, kind, day, mode) for kind in (calc.GRID, calc.FEED_IN)]
+    result.update(view, sums=energy.figures(flows), saving=energy.money([(flows, *prices)]))
+    result["battery_expected"] = energy._device(layout, "battery") is not None
+    return result
+
+
+_since_cache = {}  # sources -> (monotonic time, first complete day or None, missing parts)
+PART_NAMES = {"pv": "Erzeugung", "grid": "Netzbezug", "feed": "Einspeisung", "charged": "Akku laden", "discharged": "Akku entladen"}
+
+
+async def _ha_since(layout, tz_name, now):
+    """The first day for which Home Assistant has every meter from 0 o'clock on."""
+    parts = energy.sources(layout, meters_only=True)
+    key = json.dumps(parts, sort_keys=True)
+    cached = _since_cache.get(key)
+    if cached and time.monotonic() - cached[0] < 3600:
+        return cached[1:]
+    tz = plant.zone(tz_name)
+    ids = energy.entity_ids(parts)
+    months = await ha.statistics(ids, datetime(2000, 1, 1, tzinfo=tz).isoformat(), now.isoformat(), "month")
+    missing = [PART_NAMES[p] for p, group in parts.items() if not group or any(not months.get(e) for e in group)]
+    first = None
+    if not missing:
+        latest = max(min(r["start"] for r in months[e]) for e in ids)
+        begin = datetime.fromtimestamp(latest / 1000, tz)
+        days = await ha.statistics(ids, begin.isoformat(), min(now, begin + timedelta(days=32)).isoformat(), "day")
+        latest = max(min((r["start"] for r in days.get(e, [])), default=latest) for e in ids)
+        begin = datetime.fromtimestamp(latest / 1000, tz)
+        begin, end = plant.period_range("day", begin.strftime("%Y-%m-%d"), tz_name)
+        hours = await ha.statistics(ids, begin.isoformat(), min(now, end).isoformat(), "hour")
+        whole = all(hours.get(e) and hours[e][0]["start"] == energy._ms(begin) for e in ids)
+        first = (begin if whole else end).date()
+    _since_cache[key] = (time.monotonic(), first, missing)
+    return first, missing
+
+
+async def history_page(request):
+    """Bars and sums for seven days, a month, a year or everything."""
+    kind = request.query_params.get("range", "month")
+    if kind not in energy.RANGES:
+        raise plant.Invalid("Zeitraum muss week, month, year oder all sein")
+    with closing(db.connect(db_path())) as con:
+        state = build_state(con)
+        layout = load_layout(con)
+    tariffs, mode = state["tariffs"], state["settings"]["tariff_mode"]
+    tz_name = await ha.time_zone()
+    tz = plant.zone(tz_name)
+    now = _now(tz)
+    today = now.date()
+    asked = request.query_params.get("at") or today.isoformat()
+    try:
+        at = min(datetime.strptime(asked, "%Y-%m-%d").date(), today)
+    except ValueError:
+        raise plant.Invalid("Datum muss JJJJ-MM-TT sein") from None
+    since, missing = await _ha_since(layout, tz_name, now)
+    ids = energy.entity_ids(energy.sources(layout, meters_only=True))
+    readings = {m["month"]: m for m in state["months"] if not m["baseline"]}
+    # from the first month Home Assistant has completely, its statistics count
+    ha_month = None
+    if since:
+        ha_month = since.strftime("%Y-%m") if since.day == 1 else calc.month_add(since.strftime("%Y-%m"), 1)
+        if ha_month > today.strftime("%Y-%m"):
+            ha_month = None
+    result = {"range": kind, "today": today.isoformat(), "asof": energy._ms(now), "missing_meters": missing, "ha_from": ha_month, "prev": None, "next": None}
+
+    async def fetch(first, last, period):
+        begin = datetime(first.year, first.month, first.day, tzinfo=tz)
+        until = min(datetime(last.year, last.month, last.day, tzinfo=tz), now)
+        if begin >= until:
+            return {}
+        return energy.by_date(await ha.statistics(ids, begin.isoformat(), until.isoformat(), period), tz)
+
+    items, priced = [], []
+    if kind in ("week", "month"):
+        result["unit"] = "day"
+        first_day = since if kind == "week" else (date.fromisoformat(ha_month + "-01") if ha_month else None)
+        if first_day is None:
+            return {**result, "items": []}
+        at = max(at, first_day)
+        first, last = energy.window(kind, at, today)
+        found = await fetch(max(first, since), last, "day")
+        for n in range((last - first).days):
+            day = (first + timedelta(days=n)).isoformat()
+            flows = energy.complete_flows(layout, found.get(day, {}))
+            items.append({"date": day, "source": "ha" if flows else None, "flows": flows, "future": day > today.isoformat()})
+            if flows:
+                priced.append((flows, *(calc.day_price(tariffs, k, day, mode) for k in (calc.GRID, calc.FEED_IN))))
+        if first > first_day:
+            result["prev"] = (first - timedelta(days=1)).isoformat()
+    else:
+        result["unit"] = "month"
+        known = [m for m in (min(readings, default=None), ha_month) if m]
+        if not known:
+            return {**result, "items": []}
+        this_month = today.strftime("%Y-%m")
+        first_month, last_month = min(known), max([this_month if ha_month else "", *readings])
+        if kind == "year":
+            at = max(at, date.fromisoformat(first_month + "-01"))
+            first, last = energy.window("year", at, today)
+            months = energy.month_list(f"{at.year}-01", f"{at.year}-12")
+            if f"{at.year}-01" > first_month:
+                result["prev"] = f"{at.year - 1}-12-31"
+        else:
+            months = energy.month_list(first_month, last_month)
+            first = date.fromisoformat(first_month + "-01")
+            last = date.fromisoformat(calc.month_add(last_month, 1) + "-01")
+        found = await fetch(max(first, date.fromisoformat(ha_month + "-01")), last, "month") if ha_month else {}
+        for month in months:
+            flows, source = None, None
+            if ha_month and month >= ha_month:
+                flows = energy.complete_flows(layout, found.get(month + "-01", {}))
+                source = "ha" if flows else None
+            if flows is None and month in readings:
+                flows, source = energy.reading_flows(readings[month]), "readings"
+            outside = month > last_month or month < first_month
+            items.append({"date": month + "-01", "source": source, "flows": flows, "future": outside})
+            if flows:
+                priced.append((flows, *(calc.tariff_value(tariffs, k, "energy_price", month, mode) for k in (calc.GRID, calc.FEED_IN))))
+    if last <= today:
+        result["next"] = min(today, last + timedelta(days=6) if kind == "week" else last).isoformat()
+    have = [i for i in items if i["flows"]]
+    result.update(
+        start=first.isoformat(), end=(last - timedelta(days=1)).isoformat(), running=last > today,
+        sums=energy.figures(energy.add_up([i["flows"] for i in have])) if have else None,
+        saving=energy.money(priced),
+        gaps=[i["date"] for i in items if not i["flows"] and not i["future"]],
+        readings_until=max((i["date"][:7] for i in have if i["source"] == "readings"), default=None),
+        items=[{"date": i["date"], "source": i["source"], "future": i["future"], **(energy.figures(i["flows"]) if i["flows"] else {})} for i in items],
+    )
     return result
 
 
@@ -568,6 +771,8 @@ routes = [
     Route("/api/plant/entities", ha_endpoint(plant_entities)),
     Route("/api/plant/live", ha_endpoint(plant_live)),
     Route("/api/plant/history", ha_endpoint(plant_history)),
+    Route("/api/day", ha_endpoint(day_page)),
+    Route("/api/history", ha_endpoint(history_page)),
     Route("/api/state", endpoint(get_state)),
     Route("/api/investments", endpoint(create_investment), methods=["POST"]),
     Route("/api/investments/{id:int}", endpoint(update_investment), methods=["PUT"]),

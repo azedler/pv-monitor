@@ -37,7 +37,7 @@ def test_monthly_figures():
     assert derived["2023-10"]["baseline"] and derived["2023-10"]["revenue"] == 0
     d = derived["2025-06"]  # 2600 kWh yield, 1560 fed in, 300 drawn, tariff 0.25 + 300/year
     assert (d["grid_kwh"], d["feed_kwh"], d["heat_kwh"], d["self_use"]) == (300, 1560, 0, 1040)
-    assert d["total_consumption"] == 1340 and near(d["autarky"], 1040 / 1340)
+    assert d["total_consumption"] == 1340 and near(d["autarky"], (1040 - 28) / (1340 - 28))  # 28 kWh lost in the battery
     assert near(d["own_consumption_quota"], 0.4) and near(d["battery_efficiency"], 0.86)
     assert near(d["saving"], 260.0) and near(d["feed_revenue"], 124.8) and near(d["revenue"], 384.8)
     # the base price is part of the cost and the effective price, not of the saving
@@ -239,7 +239,8 @@ def test_periods_and_shares():
     assert near(y["pv_yield"], sum(r["pv_yield"] for r in rows))
     assert near(y["grid_kwh"], sum(r["grid_kwh"] + r["heat_kwh"] for r in rows))
     assert near(y["revenue"], sum(r["revenue"] for r in rows), 1e-6)
-    assert near(y["autarky"], y["self_use"] / (y["self_use"] + y["grid_kwh"]))
+    own = y["self_use"] - y["battery_loss"]  # what the battery lost did not reach the house
+    assert near(y["autarky"], own / (own + y["grid_kwh"]))
     # 2024-11/12 have a battery: 200 kWh in, 172 out each
     assert near(y["battery_charged"], 400) and near(y["battery_loss"], 56) and near(y["battery_efficiency"], 0.86)
     for key in ("went", "came"):

@@ -1,14 +1,13 @@
 "use strict";
 
-// The three overview pages of the redesign (Doc 142): Jahr, Monate, Speicher,
-// and the theme switch. Every figure carries the time range it belongs to.
+// The overview pages of the redesign (Doc 142): Jahr and Speicher, the long-term
+// part of "Historie", and the theme switch. Every figure carries the time range it belongs to.
 // Uses state, $, esc, nf, num, eur, pct from app.js.
 
 const Story = (() => {
   const MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
   const SHORT = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"];
   let yearKey = "last12";
-  let trendRange = 0; // months shown on the Monate page, 0 = all
   let storageKey = "since";
 
   const mIdx = (m) => Number(m.slice(5, 7)) - 1;
@@ -149,43 +148,7 @@ const Story = (() => {
     el.querySelectorAll("[data-year]").forEach((b) => b.addEventListener("click", () => { yearKey = b.dataset.year; renderYear(); }));
   }
 
-  // ------------------------------------------------------------------ Monate
-
-  function mirrorSvg(rows) {
-    const n = rows.length, left = 60, width = 1230, step = width / n, axis = 280, upMax = 230, downMax = 170;
-    const bw = Math.max(6, Math.min(32, step * 0.62));
-    const gMax = Math.max(1, ...rows.map((r) => r.pv_yield));
-    const bMax = Math.max(1, ...rows.map((r) => r.grid_kwh + r.heat_kwh));
-    const eeg = eegMonth();
-    let svg = "";
-    const pre = eeg ? rows.filter((r) => r.month < eeg).length : 0;
-    if (pre) svg += `<rect x="${left}" y="30" width="${(pre * step).toFixed(1)}" height="478" rx="10" style="fill:var(--band)"></rect><text x="${(left + 8).toFixed(1)}" y="46" fill="var(--muted)" font-size="12">vor Inbetriebnahme</text>`;
-    const gStep = gMax > 2400 ? 1000 : gMax > 1200 ? 500 : 200;
-    for (let v = gStep; v < gMax; v += gStep) {
-      const y = axis - (upMax * v) / gMax;
-      svg += `<line x1="${left}" x2="1290" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" stroke="var(--line)" stroke-dasharray="3 5"></line><text x="52" y="${(y + 4).toFixed(1)}" fill="var(--faint)" font-size="12" text-anchor="end">${nf(0).format(v)}</text>`;
-    }
-    const bStep = bMax > 1200 ? 1000 : bMax > 600 ? 500 : 200;
-    for (let v = bStep; v < bMax; v += bStep) {
-      const y = 284 + (downMax * v) / bMax;
-      svg += `<line x1="${left}" x2="1290" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" stroke="var(--line)" stroke-dasharray="3 5"></line><text x="52" y="${(y + 4).toFixed(1)}" fill="var(--faint)" font-size="12" text-anchor="end">${nf(0).format(v)}</text>`;
-    }
-    rows.forEach((r, i) => {
-      const x = left + i * step + (step - bw) / 2, cx = x + bw / 2;
-      const grid = r.grid_kwh + r.heat_kwh;
-      const gh = Math.max(2, (upMax * r.pv_yield) / gMax), bh = Math.max(2, (downMax * grid) / bMax);
-      if (i && mIdx(r.month) === 0) svg += `<line x1="${(left + i * step).toFixed(1)}" x2="${(left + i * step).toFixed(1)}" y1="40" y2="505" stroke="var(--feed)"></line>`;
-      svg += `<g><title>${esc(monthName(r.month))}: ${kwh(r.pv_yield)} erzeugt, ${kwh(grid)} aus dem Netz</title>`;
-      svg += `<rect x="${x.toFixed(1)}" y="${(axis - gh).toFixed(1)}" width="${bw.toFixed(1)}" height="${gh.toFixed(1)}" rx="${Math.min(5, bw / 3).toFixed(1)}" style="fill:var(--sun)" fill-opacity="${(0.55 + (0.45 * r.pv_yield) / gMax).toFixed(2)}"></rect>`;
-      svg += `<rect x="${x.toFixed(1)}" y="284" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="${Math.min(5, bw / 3).toFixed(1)}" style="fill:var(--grid)" fill-opacity="0.88"></rect></g>`;
-      if (n <= 26 || i % 2 === 0) svg += `<text x="${cx.toFixed(1)}" y="478" fill="var(--text2)" font-size="13" text-anchor="middle">${SHORT[mIdx(r.month)]}</text>`;
-      if (i === 0 || mIdx(r.month) === 0) svg += `<text x="${(left + i * step + 6).toFixed(1)}" y="504" fill="var(--muted)" font-size="13" font-weight="600">${r.month.slice(0, 4)}</text>`;
-    });
-    svg += `<line x1="${left}" x2="1290" y1="282" y2="282" stroke="var(--muted)"></line>`;
-    const pi = rows.findIndex((r) => r.pv_yield === gMax);
-    svg += `<text x="${(left + pi * step + step / 2).toFixed(1)}" y="${(axis - upMax - 8).toFixed(1)}" fill="var(--sun-ink)" font-size="13" font-weight="600" text-anchor="middle">${nf(0).format(gMax)}</text>`;
-    return `<svg viewBox="0 0 1300 520" role="img" aria-label="Balken je Monat: Erzeugung nach oben, Netzbezug nach unten">${svg}</svg>`;
-  }
+  // --------------------------------------------- Historie, "Gesamt": all months
 
   function bandSvg(rows) {
     const n = rows.length, left = 60, step = 1230 / n, size = Math.max(14, Math.min(48, step - 4));
@@ -203,38 +166,53 @@ const Story = (() => {
     return `<svg viewBox="0 0 1300 60" role="img" aria-label="Autarkie je Monat in Prozent">${svg}</svg>`;
   }
 
-  function renderTrend() {
-    const el = $("#trend");
-    const all = real();
-    if (!all.length) return empty(el, "Noch keine Monatswerte.");
-    const rows = trendRange ? all.slice(-trendRange) : all;
+  /** The band for narrow screens: one row per year, January to December. */
+  function bandGrid(rows) {
+    const eeg = eegMonth();
+    const years = [...new Set(rows.map((r) => r.month.slice(0, 4)))];
+    const cells = years
+      .map((y) => {
+        const row = SHORT.map((_, i) => {
+          const r = rows.find((x) => x.month === `${y}-${String(i + 1).padStart(2, "0")}`);
+          if (!r) return "<i></i>";
+          const a = r.autarky == null ? 0 : Math.max(0, Math.min(1, r.autarky));
+          const t = Math.pow(a, 1.3);
+          const pre = eeg && r.month < eeg;
+          return `<b class="${pre ? "pre" : ""}" style="background:color-mix(in oklab, var(--sun) ${Math.round(t * 100)}%, var(--track));color:${t > 0.55 ? "#141A2E" : "var(--text)"}" title="${esc(monthName(r.month))}: Autarkie ${pct0(r.autarky)}">${Math.round(a * 100)}</b>`;
+        }).join("");
+        return `<span>${y}</span>${row}`;
+      })
+      .join("");
+    return `<div class="bandgrid" role="img" aria-label="Autarkie je Monat in Prozent, eine Zeile je Jahr"><span></span>${SHORT.map((m) => `<em>${m[0]}</em>`).join("")}${cells}</div>`;
+  }
+
+  /** Band and yearly comparison below "Gesamt" (before 0.12.0 the page "Monate"). */
+  function longTerm(narrow) {
+    const rows = state ? real() : [];
+    if (!rows.length) return "";
     const first = rows[0].month, last = rows[rows.length - 1].month;
     const eeg = eegMonth();
-    const covers = eeg && first < eeg
-      ? `Die Monate vor der Inbetriebnahme am ${state.settings.eeg_date.slice(8, 10)}.${state.settings.eeg_date.slice(5, 7)}.${state.settings.eeg_date.slice(0, 4)} liegen auf einem grauen Band`
-      : "";
+    const pre = eeg && first < eeg ? ` · gestrichelt umrandet: vor der Inbetriebnahme am ${eeg && state.settings.eeg_date.split("-").reverse().join(".")}` : "";
     const ps = (state.periods || []).filter((p) => p.key !== "all");
-    const cols = ps.map((p) => `<th scope="col">${esc(p.label)}<br><span class="when">${esc(spanShort(p.first, p.last))}</span></th>`).join("");
-    const line = (label, f, cls) => `<tr><th scope="row">${label}</th>${ps.map((p) => `<td class="${p.key === "last12" ? cls || "now" : ""}">${f(p)}</td>`).join("")}</tr>`;
-    el.innerHTML = `
-      ${head("Sommer und Winter", `${spanDates(first, last)} · jeder Balken ein Abrechnungsmonat`, covers, seg([[0, "Seit Start"], [24, "24 Monate"], [12, "12 Monate"]], trendRange, "data-trend"))}
-      <section class="panel"><div class="head"><h2>Erzeugung gegen Netzbezug, kWh je Monat <span class="when">${esc(spanShort(first, last))}</span></h2>
-        <div class="legend-inline"><span><i style="background:var(--sun)"></i>Erzeugung</span><span><i style="background:var(--grid)"></i>Netzbezug</span>${eeg && first < eeg ? '<span><i style="background:var(--band);border:1px solid var(--line)"></i>vor Inbetriebnahme</span>' : ""}</div></div>
-        <div class="chartwrap wide">${mirrorSvg(rows)}</div></section>
-      <section class="panel"><div class="head"><h2>Autarkie je Monat, % <span class="when">${esc(spanShort(first, last))}</span></h2><span class="sub">je kräftiger, desto mehr vom eigenen Dach</span></div>
-        <div class="chartwrap wide">${bandSvg(rows)}</div></section>
-      <section class="panel"><h2>Jahresvergleich</h2>
-        <div class="chartwrap"><table class="cmp" style="min-width:560px"><thead><tr><th scope="col" style="text-align:left">Größe</th>${cols}</tr></thead><tbody>
-          ${line("Erzeugung", (p) => kwh(p.pv_yield))}
-          ${line("Eigenverbrauchsquote", (p) => pct(p.own_consumption_quota))}
-          ${line("Autarkie", (p) => pct(p.autarky))}
-          ${line("Einspeisung", (p) => kwh(p.feed_kwh))}
-          ${line("Netzbezug", (p) => kwh(p.grid_kwh), "grid")}
-          ${line("Wert", (p) => eur(p.revenue, 0))}
-        </tbody></table></div>
-        <p class="sub" style="margin:0">Angefangene Jahre sind als solche benannt; ihre Summen sind nicht mit vollen Jahren vergleichbar.</p></section>
-      <p class="source">Quelle: Monatswerte im PV Monitor, je Abrechnungsmonat. Netzbezug einschließlich Wärmestrom, solange es den Zähler gab.</p>`;
-    el.querySelectorAll("[data-trend]").forEach((b) => b.addEventListener("click", () => { trendRange = Number(b.dataset.trend); renderTrend(); }));
+    const lines = [
+      ["Erzeugung", "kWh", (p) => num(p.pv_yield)],
+      ["Eigenverbrauchsquote", "%", (p) => (p.own_consumption_quota == null ? "–" : nf(1).format(p.own_consumption_quota * 100))],
+      ["Autarkie", "%", (p) => (p.autarky == null ? "–" : nf(1).format(p.autarky * 100))],
+      ["Einspeisung", "kWh", (p) => num(p.feed_kwh)],
+      ["Netzbezug", "kWh", (p) => num(p.grid_kwh), "grid"],
+      ["Wert", "€", (p) => num(p.revenue)],
+    ];
+    const cls = (p, tone) => (p.key === "last12" ? tone || "now" : "");
+    const table = narrow
+      ? `<div class="cmpgrid" style="--n:${ps.length}">${ps.map((p) => `<em>${esc(p.label)}</em>`).join("")}${lines.map(([label, unit, f, tone]) => `<span>${label}, ${unit}</span>${ps.map((p) => `<b class="${cls(p, tone)}">${f(p)}</b>`).join("")}`).join("")}</div>`
+      : `<table class="cmp"><thead><tr><th scope="col" style="text-align:left">Größe</th>${ps.map((p) => `<th scope="col">${esc(p.label)}<br><span class="when">${esc(spanShort(p.first, p.last))}</span></th>`).join("")}</tr></thead><tbody>${lines
+          .map(([label, unit, f, tone]) => `<tr><th scope="row">${label}</th>${ps.map((p) => `<td class="${cls(p, tone)}">${f(p)} ${unit}</td>`).join("")}</tr>`)
+          .join("")}</tbody></table>`;
+    return `<section class="panel slim"><div class="head"><h2>Autarkie je Monat, % <span class="when">${esc(spanShort(first, last))}</span></h2></div><p class="sub">je kräftiger, desto mehr vom eigenen Dach${esc(pre)}</p>
+        ${narrow ? bandGrid(rows) : bandSvg(rows)}</section>
+      <section class="panel slim"><h2>Jahresvergleich</h2>${table}
+        <p class="sub">Angefangene Jahre sind als solche benannt; ihre Summen sind nicht mit vollen Jahren vergleichbar.</p></section>
+      <p class="source">Band und Jahresvergleich: Monatswerte aus der Erfassung, je Abrechnungsmonat. Netzbezug einschließlich Wärmestrom, solange es den Zähler gab. Wert wie unter Wirtschaft.</p>`;
   }
 
   // ------------------------------------------------------------------ Speicher
@@ -369,9 +347,8 @@ const Story = (() => {
   function render() {
     if (!state) return;
     renderYear();
-    renderTrend();
     renderStorage();
   }
 
-  return { render, spanShort, spanDates, monthName };
+  return { render, longTerm, spanShort, spanDates, monthName };
 })();

@@ -64,6 +64,45 @@ def tariff_value(tariffs, kind: str, field: str, month: str, mode: str):
     return sum(known) / len(known)
 
 
+def day_price(tariffs, kind: str, day: str, mode: str):
+    """Energy price or feed-in rate in force on one day."""
+    if mode != MODE_DAILY:
+        return tariff_value(tariffs, kind, "energy_price", day[:7], mode)
+    return _latest(tariffs, kind, "energy_price", day, lambda t: t.get("starts_on") or t["valid_from"])
+
+
+def energy_balance(pv, grid, feed, charged=0.0, discharged=0.0):
+    """Consumption and shares of any period (Doc 164 §8.1).
+
+    ``own_share`` is the part of the consumption that did not come from the
+    grid. Battery losses count: electricity from the battery is counted when it
+    is discharged. Negative intermediate values become 0; ``own_raw`` keeps the
+    sign, for sums over several periods. What is not known stays None.
+    """
+    out = dict.fromkeys(("consumption", "own", "own_raw", "own_share", "used", "used_share"))
+    if pv is not None and feed is not None:
+        out["used"] = max(pv - feed, 0.0)
+        out["used_share"] = out["used"] / pv if pv > 0 else None
+        if None not in (grid, charged, discharged):
+            raw = pv - feed + discharged - charged
+            out["own_raw"] = raw
+            out["consumption"] = max(raw + grid, 0.0)
+            out["own"] = max(raw, 0.0)
+            if out["consumption"] > 1e-9:
+                out["own_share"] = min(out["own"] / out["consumption"], 1.0)
+    return out
+
+
+def _own_share(rows):
+    """Share of the consumption from the own roof over derived months."""
+    def total(key):
+        return sum(r[key] or 0.0 for r in rows)
+    return energy_balance(
+        total("pv_yield"), total("grid_kwh") + total("heat_kwh"), total("feed_kwh"),
+        total("battery_charged"), total("battery_discharged"),
+    )["own_share"]
+
+
 def _diff(cur, prev):
     if cur is None or prev is None:
         return 0.0
@@ -145,7 +184,7 @@ def derive_months(months, tariffs, investments, mode: str = MODE_MONTHLY):
                 "hut_yield": row.get("hut_yield"),
                 "battery_efficiency": _ratio(discharged, charged),
                 "total_consumption": total,
-                "autarky": _ratio(self_use, total),
+                "autarky": energy_balance(pv, drawn, feed, charged or 0.0, discharged or 0.0)["own_share"],
                 "own_consumption_quota": _ratio(self_use, pv),
                 "price": price,
                 "heat_price": heat_price,
@@ -167,9 +206,7 @@ def derive_months(months, tariffs, investments, mode: str = MODE_MONTHLY):
 
     for i, d in enumerate(out):
         window = [w for w in out[max(0, i - 11) : i + 1] if not w["baseline"]]
-        d["rolling12_autarky"] = _ratio(
-            sum(w["self_use"] for w in window), sum(w["total_consumption"] for w in window)
-        )
+        d["rolling12_autarky"] = _own_share(window)
         d["rolling12_quota"] = _ratio(
             sum(w["self_use"] for w in window), sum(w["pv_yield"] for w in window)
         )
@@ -342,7 +379,8 @@ def check_month(derived, month: str):
             else f"{d['pv_yield']:g} kWh gegen {last_year['pv_yield']:g} kWh im Vorjahr ({dev * 100:+.0f} %)",
         )
 
-    autarky = d["autarky"]
+    # unclamped on purpose: feed-in above the yield must be noticed here
+    autarky = _ratio(d["self_use"], d["total_consumption"])
     if autarky is None:
         add("Autarkiegrad zwischen 0 und 100 %", None, "kein Verbrauch")
     else:
@@ -537,7 +575,7 @@ def aggregate(rows):
         "grid_kwh": grid,
         "self_use": self_use,
         "total_consumption": self_use + grid,
-        "autarky": _ratio(self_use, self_use + grid),
+        "autarky": _own_share(rows),
         "own_consumption_quota": _ratio(self_use, pv),
         "battery_charged": charged,
         "battery_discharged": discharged,

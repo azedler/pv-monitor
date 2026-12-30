@@ -41,7 +41,7 @@ def main():
     css = c.get("/style.css").text
     for font in ("fonts/inter.woff2", "fonts/space-grotesk.woff2"):
         assert font in css and c.get(f"/{font}").status_code == 200, font
-    for path in ("/", "/style.css", "/app.js", "/story.js", "/plant.js", "/charts.js"):
+    for path in ("/", "/style.css", "/app.js", "/story.js", "/energy.js", "/plant.js", "/charts.js"):
         body = c.get(path).text
         assert "http://" not in body.replace("http://www.w3.org", "") and "https://" not in body, path
 
@@ -94,6 +94,40 @@ def main():
     assert c.put("/api/months/2025-13", json=entry).status_code == 400
     assert c.put("/api/months/2025-12", json={"pv_yield": 1}).status_code == 400
     assert c.put("/api/months/2025-12", json=dict(entry, pv_yield="abc")).status_code == 400
+
+    # an old month saved without the retired heat meter's field keeps its reading
+    # (Doc 164 §8.8); so does everything else the request does not contain
+    def month(state, key):
+        return next(m for m in state["months"] if m["month"] == key)
+
+    before_save = {k: month(state, k) for k in ("2024-04", "2024-05", "2024-06")}
+    old = before_save["2024-05"]
+    assert old["heat_kwh"] == 100
+    fields = ("reading_date", "grid_reading", "feed_reading", "pv_yield")
+    edit = dict({k: old[k] for k in fields}, pv_yield=old["pv_yield"] + 30)
+    shown = c.post("/api/months/2024-05/check", json=edit).json()["month"]
+    assert shown["heat_reading"] == old["heat_reading"] and shown["heat_kwh"] == 100
+    state = c.put("/api/months/2024-05", json=edit).json()
+    assert month(state, "2024-05")["heat_reading"] == old["heat_reading"]
+    assert month(state, "2024-05")["pv_yield"] == old["pv_yield"] + 30
+    # draw of this month and of the next one are what they were
+    for key in ("2024-05", "2024-06"):
+        for field in ("grid_kwh", "heat_kwh"):
+            assert month(state, key)[field] == before_save[key][field], (key, field)
+    battery = month(state, "2025-03")
+    state = c.put("/api/months/2025-03", json={"pv_yield": 1700}).json()
+    now = month(state, "2025-03")
+    assert now["pv_yield"] == 1700
+    for field in ("reading_date", "grid_reading", "feed_reading", "battery_charged", "battery_discharged"):
+        assert now[field] == battery[field], field
+    c.put("/api/months/2025-03", json={"pv_yield": battery["pv_yield"]})
+    # a field that is sent empty is cleared; a required one cannot be
+    state = c.put("/api/months/2024-05", json={"heat_reading": None}).json()
+    assert month(state, "2024-05")["heat_reading"] is None and month(state, "2024-05")["heat_kwh"] == 0
+    assert c.put("/api/months/2024-05", json={"grid_reading": None}).status_code == 400
+    state = c.put("/api/months/2024-05", json={"heat_reading": old["heat_reading"], "pv_yield": old["pv_yield"]}).json()
+    assert {k: month(state, k) for k in before_save} == before_save
+    assert [m["kind"] for m in state["meters"]] == ["grid", "feed_in", "heat"]  # no meter was added
 
     # a corrected tariff re-values history
     before = state["summary"]["revenue_total"]

@@ -1,8 +1,10 @@
 # PV Monitor
 
-Home Assistant add-on for a private PV system. The start page tells the year:
-yield and grid draw per month, autarky, value, where the energy went; further
-pages show the months since start and the battery with its own payback. The
+Home Assistant add-on for a private PV system. The start page shows
+today, yesterday and tomorrow: yield and consumption over the day, where the
+electricity came from, what it saved and the forecast (optional, from Solcast).
+"Historie" does the same for a week, a month, a year or everything; further
+pages tell the year and show the battery with its own payback. The
 plant page draws the roof with its strings, grid, battery and consumers, live or
 for a day, month or year. The economics part covers investments,
 tariff history with energy and base price, monthly values, amortisation and

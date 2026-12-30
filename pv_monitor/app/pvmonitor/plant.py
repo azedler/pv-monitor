@@ -16,7 +16,9 @@ ENTITY = re.compile(r"^[a-z_]+\.[a-z0-9_]+$")
 IDENT = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 KINDS = ("grid", "battery", "consumer")
 FORECAST_KEYS = ("forecast_today_entity", "forecast_tomorrow_entity")
-EMPTY = {"areas": [], "strings": [], "devices": [], "yield_entity": None, "hut_entity": None, "hut_in_yield": False, **dict.fromkeys(FORECAST_KEYS)}
+# sensors that carry the forecast's course over the day (Solcast, half hours)
+CURVE_KEYS = ("forecast_curve_today_entity", "forecast_curve_tomorrow_entity")
+EMPTY = {"areas": [], "strings": [], "devices": [], "yield_entity": None, "hut_entity": None, "hut_in_yield": False, **dict.fromkeys(FORECAST_KEYS + CURVE_KEYS)}
 MAX_ITEMS = 60
 MAX_SIDE = 40
 
@@ -162,7 +164,7 @@ def validate_layout(doc):
         # old meaning True, so nothing changes silently when it is read.
         "hut_in_yield": doc.get("hut_in_yield", True) is not False,
         # the yield forecast for today and tomorrow, in kWh
-        **{key: _entity(doc, key) for key in FORECAST_KEYS},
+        **{key: _entity(doc, key) for key in FORECAST_KEYS + CURVE_KEYS},
     }
 
 

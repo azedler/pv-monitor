@@ -98,8 +98,11 @@ async def sun_is_down() -> bool:
     return bool(state) and state.get("state") == "below_horizon"
 
 
-async def entities():
-    """Sensors that can be picked: power, energy and percentage."""
+async def entities(mark=None):
+    """Sensors that can be picked: power, energy and percentage.
+
+    ``mark(attributes)`` may add further keys to an entry.
+    """
     base, _, token = _require()
     async with _session(token) as session:
         raw = await _get(session, base, "/states") or []
@@ -109,9 +112,8 @@ async def entities():
         attrs = state.get("attributes") or {}
         unit = attrs.get("unit_of_measurement")
         if entity_id.startswith("sensor.") and unit in PICKER_UNITS:
-            out.append(
-                {"entity_id": entity_id, "name": attrs.get("friendly_name") or entity_id, "unit": unit}
-            )
+            entry = {"entity_id": entity_id, "name": attrs.get("friendly_name") or entity_id, "unit": unit}
+            out.append({**entry, **(mark(attrs) if mark else {})})
     return sorted(out, key=lambda e: e["entity_id"])
 
 

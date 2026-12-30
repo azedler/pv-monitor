@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.12.0 (30.12.2026)
+
+- New start page "Heute" (Doc 164): yesterday, today and tomorrow. Yield as an
+  area and consumption as a line in five-minute values; tapping shows time and
+  kW. Below it: where the electricity came from, where the solar power went,
+  what it saved, and the battery's state of charge. Renewed every minute while
+  the page is visible. Consumption is computed as yield + grid draw - feed-in +
+  battery discharge - battery charge, from the meters chosen in "Einrichtung".
+- The rest of today and "Morgen" show Solcast's half-hour forecast as a dashed
+  line. **To do once:** in "Einrichtung", section "Ertrag und Prognose", press
+  "Vorschlag übernehmen" and save. Without a source the page says so and works
+  without the forecast.
+- New page "Historie": seven days, month, year or everything, with paging.
+  From the first month Home Assistant has completely its statistics are used,
+  before that the months from "Erfassung" (including the heat meter). The page
+  "Monate" is gone; its band of monthly autarky and the yearly comparison are
+  now below "Gesamt".
+- Autarky is computed the same way on all pages: electricity from the battery
+  counts when it is discharged, so battery losses no longer count as own use.
+  Months with a battery show a slightly lower figure than before. Revenue,
+  payback and break-even in "Wirtschaft" are unchanged.
+- Fix: saving an older month deleted its heat meter reading, because the form
+  does not show a retired meter. A field that is not sent now stays as stored;
+  only a field that is emptied is cleared. The field is shown again for months
+  that have such a reading, typing an existing month loads its stored values,
+  and the check shows the grid draw including the heat meter, like the table.
+- Fix: a quick answer could arrive before all scripts had run ("Story is not
+  defined").
+- On narrow screens the rarely used pages are behind "Mehr", so the tab bar is
+  no longer cut off.
+- No new permissions, no change to stored data. The roof card is unchanged.
+
 ## 0.11.23 (30.12.2026)
 
 - Fix (Doc 162 §5.8): month and year figures no longer include the first day of

@@ -75,6 +75,7 @@ TARIFF_FIELDS = (
     "rate_10_40",
 )
 READING_KINDS = {"grid": "grid_reading", "feed_in": "feed_reading", "heat": "heat_reading"}
+MONTH_VALUE_FIELDS = ("reading_date", "pv_yield", "battery_charged", "battery_discharged", "hut_yield")
 DEFAULT_METERS = (("Hausstrom", "grid"), ("Einspeisung", "feed_in"))
 
 
@@ -191,35 +192,36 @@ def month_rows(con):
 
 
 def save_month(con, month, data, source="manual"):
-    con.execute(
-        "INSERT INTO monthly_values (month, reading_date, pv_yield, battery_charged, "
-        "battery_discharged, hut_yield) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(month) DO UPDATE SET "
-        "reading_date = excluded.reading_date, pv_yield = excluded.pv_yield, "
-        "battery_charged = excluded.battery_charged, "
-        "battery_discharged = excluded.battery_discharged, hut_yield = excluded.hut_yield",
-        (
-            month,
-            data.get("reading_date"),
-            data.get("pv_yield"),
-            data.get("battery_charged"),
-            data.get("battery_discharged"),
-            data.get("hut_yield"),
-        ),
-    )
+    """Write the fields of ``data``; a field that is not in it stays as stored.
+
+    Only a field that is given as None is cleared. A form that does not show a
+    value (a retired heat meter) therefore cannot delete it (Doc 164 §8.8).
+    """
+    con.execute("INSERT INTO monthly_values (month) VALUES (?) ON CONFLICT(month) DO NOTHING", (month,))
+    given = [f for f in MONTH_VALUE_FIELDS if f in data]
+    if given:
+        sets = ", ".join(f"{f} = ?" for f in given)
+        con.execute(f"UPDATE monthly_values SET {sets} WHERE month = ?", [data[f] for f in given] + [month])
     labels = {"grid": "Hausstrom", "feed_in": "Einspeisung", "heat": "Wärmestrom"}
+    stored_date = con.execute("SELECT reading_date FROM monthly_values WHERE month = ?", (month,)).fetchone()["reading_date"]
     for kind, field in READING_KINDS.items():
-        value = data.get(field)
-        meter_id = meter_for(con, kind, create_label=None if value is None else labels[kind])
-        if meter_id is None:
+        if field not in data:
             continue
+        value = data[field]
         if value is None:
-            con.execute("DELETE FROM readings WHERE meter_id = ? AND month = ?", (meter_id, month))
+            con.execute("DELETE FROM readings WHERE month = ? AND meter_id IN (SELECT id FROM meters WHERE kind = ?)", (month, kind))
             continue
+        # the meter this month was read from, else the one in use
+        row = con.execute(
+            "SELECT r.meter_id FROM readings r JOIN meters m ON m.id = r.meter_id WHERE r.month = ? AND m.kind = ? "
+            "ORDER BY r.id DESC", (month, kind)
+        ).fetchone()
+        meter_id = row["meter_id"] if row else meter_for(con, kind, create_label=labels[kind])
         con.execute(
             "INSERT INTO readings (meter_id, month, date, value, source) VALUES (?, ?, ?, ?, ?) "
             "ON CONFLICT(meter_id, month) DO UPDATE SET date = excluded.date, "
             "value = excluded.value, source = excluded.source",
-            (meter_id, month, data.get("reading_date"), value, source),
+            (meter_id, month, stored_date, value, source),
         )
 
 
