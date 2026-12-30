@@ -476,7 +476,7 @@ async def plant_history(request):
     layout = _layout()
     start, end = plant.period_range(period, day, await ha.time_zone())
     ids = plant.entities(layout, plant.ENERGY)
-    rows = await ha.statistics(ids, start.isoformat(), end.isoformat(), plant.PERIODS[period])
+    rows = await ha.energy_statistics(ids, start.isoformat(), end.isoformat(), plant.PERIODS[period])
     values, buckets = {}, {}
     for entity, entity_rows in rows.items():
         total = None
@@ -616,7 +616,7 @@ async def history_page(request):
         until = min(datetime(last.year, last.month, last.day, tzinfo=tz), now)
         if begin >= until:
             return {}
-        return energy.by_date(await ha.statistics(ids, begin.isoformat(), until.isoformat(), period), tz)
+        return energy.by_date(await ha.energy_statistics(ids, begin.isoformat(), until.isoformat(), period), tz)
 
     items, priced = [], []
     if kind in ("week", "month"):
@@ -689,7 +689,7 @@ async def month_suggest(request):
     if not ids:
         return {"month": month, "values": values, "complete": False}
     start, end = plant.period_range("month", f"{month}-01", await ha.time_zone())
-    rows = await ha.statistics(ids, start.isoformat(), end.isoformat(), "day")
+    rows = await ha.energy_statistics(ids, start.isoformat(), end.isoformat(), "day")
     for key, entities in sources.items():
         parts = [ha.row_energy_kwh(r) for e in entities for r in rows.get(e, [])]
         parts = [p for p in parts if p is not None]
@@ -718,7 +718,7 @@ async def hut_fill(request):
     tz = await ha.time_zone()
     start, _ = plant.period_range("month", f"{months[0]}-01", tz)
     _, end = plant.period_range("month", f"{months[-1]}-01", tz)
-    rows = (await ha.statistics([entity], start.isoformat(), end.isoformat(), "month")).get(entity, [])
+    rows = (await ha.energy_statistics([entity], start.isoformat(), end.isoformat(), "month")).get(entity, [])
     zone = plant.zone(tz)
     values = {}
     for row in rows:

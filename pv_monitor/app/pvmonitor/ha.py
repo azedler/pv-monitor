@@ -181,6 +181,29 @@ async def statistics(statistic_ids, start_iso, end_iso, period):
     return {i: [r for r in rows if r["start"] < end_ms] for i, rows in (result or {}).items()}
 
 
+async def energy_statistics(statistic_ids, start_iso, end_iso, period):
+    """Like ``statistics``, but every row's energy is right for power sensors.
+
+    The mean of a day or a month only covers the hours that have values. An
+    inverter reports nothing at night, so mean times duration would count the
+    night like the day. Power sensors are therefore summed up from their hours;
+    an hour without a value adds nothing.
+    """
+    rows = await statistics(statistic_ids, start_iso, end_iso, period)
+    if period not in ("day", "week", "month"):
+        return rows
+    power = [i for i, found in rows.items() if found and all(r.get("change") is None for r in found)]
+    hourly = await statistics(power, start_iso, end_iso, "hour")
+    for i in power:
+        hours = [(r["start"], row_energy_kwh(r)) for r in hourly.get(i, [])]
+        rows[i] = [
+            {"start": r["start"], "end": r["end"], "change": sum(known)}
+            for r in rows[i]
+            if (known := [kwh for start, kwh in hours if r["start"] <= start < r["end"] and kwh is not None])
+        ]
+    return rows
+
+
 async def get_state(entity_id):
     """The raw state object of one entity, or None if Home Assistant has none."""
     base, _, token = _require()
@@ -204,7 +227,10 @@ async def set_state(entity_id, state, attributes):
 
 
 def row_energy_kwh(row):
-    """Energy of one statistics row: a meter's change, or mean power × duration."""
+    """Energy of one statistics row: a meter's change, or mean power × duration.
+
+    The latter only holds up to an hour, see ``energy_statistics``.
+    """
     change = row.get("change")
     if change is not None:
         return float(change)

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.12.2 (30.12.2026)
+
+- Fix: "Anlage" showed too much energy per string for a month and a year when a
+  string only has a power sensor. An inverter reports nothing at night, and the
+  mean of the bright hours was counted for the whole day, in winter about twice
+  the real figure. Power sensors are now summed up from their hourly values.
+  This also corrects the total and the house consumption shown there. "Live"
+  and the view of a day were right. The strings stay a few percent above the
+  yield meter, because they are measured before the inverter.
+- The same applies to the suggested monthly yield and to "Historie" in setups
+  without a yield meter.
+- No new permissions, no change to stored data. The roof card is unchanged.
+
 ## 0.12.1 (30.12.2026)
 
 - "Verbrauch" in "Erfassung" and "Gesamtverbrauch" in "Auswertungen" are

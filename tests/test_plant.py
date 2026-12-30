@@ -170,14 +170,30 @@ def test_history(c):
     assert noon["a"] > day["steps"][7]["strings"]["a"] > 0 and day["steps"][2]["strings"]["a"] == 0
 
     month = c.get("/api/plant/history?period=month&date=2026-06-15").json()
-    asked = fake_ha.requests_seen[-1]
+    c_day = by["c"]["value"]
+    assert near({s["id"]: s for s in month["strings"]}["c"]["value"], 30 * c_day, 0.01)
+    asked, hourly = fake_ha.requests_seen[-2:]
     assert asked["period"] == "day" and asked["start_time"].startswith("2026-06-01T00:00:00")
     assert asked["end_time"].startswith("2026-07-01T00:00:00")
+    # power sensors only: their hours, because a day's mean leaves out the night
+    assert hourly["period"] == "hour" and (hourly["start_time"], hourly["end_time"]) == (asked["start_time"], asked["end_time"])
+    assert "sensor.string_c_power" in hourly["statistic_ids"] and not any(e.endswith("_energy") for e in hourly["statistic_ids"])
+    assert all(near(s["strings"]["c"], c_day, 0.001) for s in month["steps"])
+    assert near(month["pv"], sum(s["value"] for s in month["strings"] if s["value"] is not None), 0.001)
     assert near({s["id"]: s for s in month["strings"]}["a"]["value"], 24.0 * 30, 0.5)
     assert len(month["steps"]) == 30
 
     year = c.get("/api/plant/history?period=year&date=2026-06-15").json()
-    assert fake_ha.requests_seen[-1]["period"] == "month" and len(year["steps"]) == 12
+    assert [r["period"] for r in fake_ha.requests_seen[-2:]] == ["month", "hour"] and len(year["steps"]) == 12
+    assert near({s["id"]: s for s in year["strings"]}["c"]["value"], 365 * c_day, 0.1)
+    assert near(year["steps"][2]["strings"]["c"], 31 * c_day, 0.01)  # March, with the clock change
+    # a month that began without the sensor: only the hours there are count
+    fake_ha.STATS_SINCE["sensor.string_c_power"] = datetime.fromisoformat("2026-06-16T00:00:00+02:00")
+    try:
+        half = c.get("/api/plant/history?period=year&date=2026-06-15").json()
+        assert half["steps"][4]["strings"]["c"] is None and near(half["steps"][5]["strings"]["c"], 15 * c_day, 0.01)
+    finally:
+        fake_ha.STATS_SINCE.clear()
     # the bucket Home Assistant adds after the end is in neither the steps nor the sum
     last = {"month": month, "year": year}
     for key, end in (("month", "2026-07-01T00:00:00+02:00"), ("year", "2027-01-01T00:00:00+01:00")):
@@ -198,11 +214,12 @@ def test_month_suggest(c):
     assert c.put("/api/plant/layout", json=without_h2).status_code == 200
     # two meters and two power sensors
     r = c.get("/api/months/2026-06/suggest").json()
-    asked = fake_ha.requests_seen[-1]
+    asked, hourly = fake_ha.requests_seen[-2:]
+    assert hourly["period"] == "hour" and hourly["statistic_ids"] == ["sensor.hut_1_power", "sensor.string_c_power"]
     assert asked["period"] == "day" and asked["start_time"].startswith("2026-06-01T00:00:00")
     assert asked["end_time"].startswith("2026-07-01T00:00:00")
     assert r["complete"] is True
-    assert near(r["values"]["pv_yield"], 24 * 30 + 18 * 30 + 14.4 * 30 + 1.8 * 30, 0.2), r
+    assert near(r["values"]["pv_yield"], (24 + 18 + (2.4 + 0.3) * 7.596) * 30, 0.2), r
     assert near(r["values"]["battery_charged"], 150.0, 0.2) and near(r["values"]["battery_discharged"], 120.0, 0.2)
 
     saved = c.put("/api/plant/layout", json=dict(LAYOUT, yield_entity="sensor.pv_total_energy"))

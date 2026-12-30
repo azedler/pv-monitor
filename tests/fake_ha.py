@@ -55,6 +55,10 @@ DAILY_KWH = {
     "sensor.heat_pump_energy": 12.0,
 }
 PEAK_W = {"sensor.string_c_power": 2400.0, "sensor.hut_1_power": 300.0, "sensor.wallbox_power": 0.0}
+# sensors of an inverter that sleeps at night: no rows then, and the mean of a
+# day or month only covers the hours with rows, as in the real statistics
+ASLEEP_AT_NIGHT = {"sensor.string_c_power", "sensor.hut_1_power"}
+BRIGHT = [h for h in range(24) if 6 < h < 18]
 
 # mean of a percentage sensor
 MEAN_PCT = {"sensor.battery_soc": 64.0}
@@ -153,8 +157,14 @@ def _rows(entity_id, start, end, period):
             row["change"] = DAILY_KWH[entity_id] * share
         elif entity_id in MEAN_PCT:
             row["mean"] = MEAN_PCT[entity_id]
+        elif period in ("hour", "5minute"):
+            row["mean"] = PEAK_W[entity_id] * _sun(hour) * 7.596
         else:
-            row["mean"] = PEAK_W[entity_id] * (_sun(hour) * 7.596 if period in ("hour", "5minute") else 0.25)
+            awake = BRIGHT if entity_id in ASLEEP_AT_NIGHT else range(24)
+            row["mean"] = PEAK_W[entity_id] * sum(_sun(h) for h in awake) * 7.596 / len(awake)
+        if entity_id in ASLEEP_AT_NIGHT and period in ("hour", "5minute") and hour not in BRIGHT:
+            cur = nxt
+            continue
         rows.append(row)
         cur = nxt
     return rows
