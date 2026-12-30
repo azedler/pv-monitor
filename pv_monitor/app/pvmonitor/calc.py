@@ -93,14 +93,14 @@ def energy_balance(pv, grid, feed, charged=0.0, discharged=0.0):
     return out
 
 
-def _own_share(rows):
-    """Share of the consumption from the own roof over derived months."""
+def _balance(rows):
+    """Consumption and share from the own roof over derived months."""
     def total(key):
         return sum(r[key] or 0.0 for r in rows)
     return energy_balance(
         total("pv_yield"), total("grid_kwh") + total("heat_kwh"), total("feed_kwh"),
         total("battery_charged"), total("battery_discharged"),
-    )["own_share"]
+    )
 
 
 def _diff(cur, prev):
@@ -141,9 +141,9 @@ def derive_months(months, tariffs, investments, mode: str = MODE_MONTHLY):
         feed = 0.0 if baseline else _diff(row.get("feed_reading"), prev.get("feed_reading"))
         pv = row.get("pv_yield") or 0.0
         self_use = pv - feed
-        total = self_use + heat + grid
         charged = row.get("battery_charged")
         discharged = row.get("battery_discharged")
+        balance = energy_balance(pv, grid + heat, feed, charged or 0.0, discharged or 0.0)
 
         price = tariff_value(tariffs, GRID, "energy_price", month, mode)
         heat_price = tariff_value(tariffs, HEAT, "energy_price", month, mode)
@@ -183,8 +183,8 @@ def derive_months(months, tariffs, investments, mode: str = MODE_MONTHLY):
                 "battery_discharged": discharged,
                 "hut_yield": row.get("hut_yield"),
                 "battery_efficiency": _ratio(discharged, charged),
-                "total_consumption": total,
-                "autarky": energy_balance(pv, drawn, feed, charged or 0.0, discharged or 0.0)["own_share"],
+                "total_consumption": balance["consumption"],
+                "autarky": balance["own_share"],
                 "own_consumption_quota": _ratio(self_use, pv),
                 "price": price,
                 "heat_price": heat_price,
@@ -206,7 +206,7 @@ def derive_months(months, tariffs, investments, mode: str = MODE_MONTHLY):
 
     for i, d in enumerate(out):
         window = [w for w in out[max(0, i - 11) : i + 1] if not w["baseline"]]
-        d["rolling12_autarky"] = _own_share(window)
+        d["rolling12_autarky"] = _balance(window)["own_share"]
         d["rolling12_quota"] = _ratio(
             sum(w["self_use"] for w in window), sum(w["pv_yield"] for w in window)
         )
@@ -379,8 +379,9 @@ def check_month(derived, month: str):
             else f"{d['pv_yield']:g} kWh gegen {last_year['pv_yield']:g} kWh im Vorjahr ({dev * 100:+.0f} %)",
         )
 
-    # unclamped on purpose: feed-in above the yield must be noticed here
-    autarky = _ratio(d["self_use"], d["total_consumption"])
+    # unclamped and without the battery on purpose: feed-in above the yield
+    # must be noticed here
+    autarky = _ratio(d["self_use"], d["self_use"] + d["grid_kwh"] + d["heat_kwh"])
     if autarky is None:
         add("Autarkiegrad zwischen 0 und 100 %", None, "kein Verbrauch")
     else:
@@ -563,6 +564,7 @@ def aggregate(rows):
     grid = total("grid_kwh") + total("heat_kwh")
     charged, discharged = total("battery_charged"), total("battery_discharged")
     direct = sum(max((r["pv_yield"] or 0) - r["feed_kwh"] - (r["battery_charged"] or 0), 0.0) for r in rows)
+    balance = _balance(rows)
     went = direct + charged + feed
     came = direct + discharged + grid
     costs = [r["cost_total"] for r in rows if r["cost_total"] is not None]
@@ -574,8 +576,8 @@ def aggregate(rows):
         "feed_kwh": feed,
         "grid_kwh": grid,
         "self_use": self_use,
-        "total_consumption": self_use + grid,
-        "autarky": _own_share(rows),
+        "total_consumption": balance["consumption"],
+        "autarky": balance["own_share"],
         "own_consumption_quota": _ratio(self_use, pv),
         "battery_charged": charged,
         "battery_discharged": discharged,

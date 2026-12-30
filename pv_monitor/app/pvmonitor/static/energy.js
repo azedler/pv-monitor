@@ -153,10 +153,10 @@ const Energy = (() => {
     }
     if (!tomorrow && data.curve.length) {
       html += sumCards(data.sums, data.saving, () => 1, data.battery_expected);
-      if (day === "today" && data.battery)
-        html += `<section class="panel slim"><div class="head"><h2>Akku</h2><span class="read">jetzt ${dec(data.battery.now, 0)} % · höchstens ${dec(data.battery.max, 0)} %</span></div><div id="soc-chart"></div></section>`;
-      else if (day === "today" && data.battery_expected)
-        html += '<section class="panel slim"><h2>Akku</h2><p class="lack">Für den Ladestand liefert Home Assistant heute keine Werte.</p></section>';
+      if (data.battery)
+        html += `<section class="panel slim"><div class="head"><h2>Akku</h2><span class="read">${day === "today" ? `jetzt ${dec(data.battery.now, 0)} % · ` : ""}höchstens ${dec(data.battery.max, 0)} %</span></div><div id="soc-chart"></div></section>`;
+      else if (data.battery_expected)
+        html += `<section class="panel slim"><h2>Akku</h2><p class="lack">${day === "today" ? "Für den Ladestand liefert Home Assistant heute keine Werte." : "Für den Ladestand hat Home Assistant von gestern keine Werte."}</p></section>`;
     }
     if (tomorrow && fc.points)
       html += `<div class="cards3"><section class="panel slim"><h2>Erwartete Erzeugung</h2>${big(dec(fc.total, 1), "kWh", "sun")}
@@ -304,7 +304,9 @@ const Energy = (() => {
     const X = (t) => (x1 * (t - data.start)) / (data.end - data.start);
     const Y = (v) => 88 - (80 * v) / top;
     const p = curvePaths(data.battery.curve, 2, X, Y, 88);
-    box.innerHTML = `<svg width="${w}" height="110" viewBox="0 0 ${w} 110" role="img" aria-label="Akku-Ladestand heute: jetzt ${dec(data.battery.now, 0)} Prozent, höchstens ${dec(data.battery.max, 0)} Prozent">
+    const most = `höchstens ${dec(data.battery.max, 0)} Prozent`;
+    const alt = data.day === "today" ? `Akku-Ladestand heute: jetzt ${dec(data.battery.now, 0)} Prozent, ${most}` : `Akku-Ladestand gestern: ${most}`;
+    box.innerHTML = `<svg width="${w}" height="110" viewBox="0 0 ${w} 110" role="img" aria-label="${alt}">
       <line class="gl" x1="0" x2="${x1}" y1="8" y2="8"></line><text class="ax" x="${w}" y="12" text-anchor="end">${top} %</text><line class="gl" x1="0" x2="${x1}" y1="88" y2="88"></line>
       <path d="${p.area}" fill="var(--store)" fill-opacity=".35"></path><path d="${p.line}" class="ln" stroke="var(--store)"></path>${hourTexts(X, 106)}</svg>`;
   }
@@ -394,7 +396,7 @@ const Energy = (() => {
       return bindHistory();
     }
     const arrow = (dir, to, label, d) => `<button type="button" data-to="${to || ""}" aria-label="${label}" ${to ? "" : "disabled"}><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg></button>`;
-    const label = `<span><b>${esc(periodLabel())}</b>${h.running ? `<small>läuft noch, Stand ${dayMonth(h.today)}, ${clock(h.asof)} Uhr</small>` : ""}</span>`;
+    const label = `<span><b>${esc(periodLabel())}</b>${h.running ? `<small>läuft noch, Stand ${dayMonth(h.today)}, ${clock(h.asof, h.tz)} Uhr</small>` : ""}</span>`;
     const nav = range === "all" ? `<div class="pager">${label}</div>` : `<div class="pager">${arrow(-1, h.prev, "Zeitraum davor", "M11 4 L6 9 L11 14")}${label}${arrow(1, h.next, "Zeitraum danach", "M7 4 L12 9 L7 14")}</div>`;
     let html = `<div class="pagehead tight"><div class="lead"><h1>${h.sums ? esc(share(h.sums.own_share)) + " vom eigenen Dach" : "Keine Werte"}</h1></div>${histPicker()}</div>${nav}`;
     html += notes().map((t) => `<div class="hint">${esc(t)}</div>`).join("");

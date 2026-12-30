@@ -37,7 +37,8 @@ def test_monthly_figures():
     assert derived["2023-10"]["baseline"] and derived["2023-10"]["revenue"] == 0
     d = derived["2025-06"]  # 2600 kWh yield, 1560 fed in, 300 drawn, tariff 0.25 + 300/year
     assert (d["grid_kwh"], d["feed_kwh"], d["heat_kwh"], d["self_use"]) == (300, 1560, 0, 1040)
-    assert d["total_consumption"] == 1340 and near(d["autarky"], (1040 - 28) / (1340 - 28))  # 28 kWh lost in the battery
+    # 28 kWh lost in the battery are neither consumption nor own electricity
+    assert near(d["total_consumption"], 1340 - 28) and near(d["autarky"], (1040 - 28) / (1340 - 28))
     assert near(d["own_consumption_quota"], 0.4) and near(d["battery_efficiency"], 0.86)
     assert near(d["saving"], 260.0) and near(d["feed_revenue"], 124.8) and near(d["revenue"], 384.8)
     # the base price is part of the cost and the effective price, not of the saving
@@ -47,6 +48,7 @@ def test_monthly_figures():
     h = derived["2024-03"]
     assert h["heat_kwh"] == 100 and near(h["cost_energy"], 300 * 0.28 + 100 * 0.22)
     assert h["battery_efficiency"] is None
+    assert near(h["total_consumption"], h["self_use"] + 300 + 100)
     total = sum(x["revenue"] for x in derived.values())
     assert near(derived["2025-11"]["revenue_cum"], total, 1e-6)
     summary = calc.summarize(list(derived.values()), investments)

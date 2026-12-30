@@ -609,7 +609,7 @@ async def history_page(request):
         ha_month = since.strftime("%Y-%m") if since.day == 1 else calc.month_add(since.strftime("%Y-%m"), 1)
         if ha_month > today.strftime("%Y-%m"):
             ha_month = None
-    result = {"range": kind, "today": today.isoformat(), "asof": energy._ms(now), "missing_meters": missing, "ha_from": ha_month, "prev": None, "next": None}
+    result = {"range": kind, "today": today.isoformat(), "tz": tz_name, "asof": energy._ms(now), "missing_meters": missing, "ha_from": ha_month, "prev": None, "next": None}
 
     async def fetch(first, last, period):
         begin = datetime(first.year, first.month, first.day, tzinfo=tz)

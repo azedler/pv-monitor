@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.12.1 (30.12.2026)
+
+- "Verbrauch" in "Erfassung" and "Gesamtverbrauch" in "Auswertungen" are
+  computed like on "Heute" and "Historie" (Doc 164): yield + grid draw
+  (including the heat meter) - feed-in + battery discharge - battery charge.
+  Battery losses no longer count as consumption, so consumption and autarky of
+  a row match. Months with a battery show a slightly lower figure than before;
+  autarky, revenue, payback and break-even are unchanged.
+- "Heute" shows the battery's state of charge for yesterday, too.
+- "Historie" shows the time of its figures in Home Assistant's time zone, like
+  "Heute", instead of the device's.
+- No new permissions, no change to stored data. The roof card is unchanged.
+
 ## 0.12.0 (30.12.2026)
 
 - New start page "Heute" (Doc 164): yesterday, today and tomorrow. Yield as an

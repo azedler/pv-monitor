@@ -123,11 +123,31 @@ def test_economics_unchanged(c):
     # feed-in above the yield is still noticed, although the share stops at 0
     broken = [dict(m, pv_yield=1.0) if m["month"] == "2025-06" else m for m in months]
     derived = calc.derive_months(broken, tariffs, items, "daily")
-    checks = {x["rule"]: x["ok"] for x in calc.check_month(derived, "2025-06")}
-    assert checks["Autarkiegrad zwischen 0 und 100 %"] is False
+    check = next(x for x in calc.check_month(derived, "2025-06") if x["rule"] == "Autarkiegrad zwischen 0 und 100 %")
+    assert check["ok"] is False and check["message"] == f"{(1 - 1560) / (1 - 1560 + 300) * 100:.0f} %"
+
+
+def test_consumption_everywhere(c):
+    """"Erfassung" and "Auswertungen" compute consumption like "Heute"."""
+    rows = [m for m in get(c, "/api/state")["months"] if not m["baseline"]]
+    assert any(m["heat_kwh"] for m in rows) and any(m["battery_charged"] for m in rows)
+    for m in rows:
+        grid, own = m["grid_kwh"] + m["heat_kwh"], m["pv_yield"] - m["feed_kwh"] + (m["battery_discharged"] or 0) - (m["battery_charged"] or 0)
+        assert near(m["total_consumption"], own + grid), m["month"]
+        assert near(m["autarky"] * m["total_consumption"] + grid, m["total_consumption"]), m["month"]  # one row, one truth
+    total = calc.aggregate(rows)
+    assert near(total["total_consumption"], sum(m["total_consumption"] for m in rows))
+    assert near(total["autarky"] * total["total_consumption"] + total["grid_kwh"], total["total_consumption"])
 
 
 GOLD = [("monthly", 5036.16, "2031-08", 0.26646349), ("daily", 5041.020591, "2031-08", 0.26672067)]
+
+
+def whole_day(view, slots):
+    """The state of charge covers exactly the shown day, without a gap."""
+    soc = view["battery"]["curve"]
+    assert len(soc) == slots and soc[0][0] == view["start"] and soc[-1][1] == view["end"]
+    assert all(a[1] == b[0] for a, b in zip(soc, soc[1:]))
 
 
 def test_day(c):
@@ -143,6 +163,7 @@ def test_day(c):
     assert near(s["own_share"], (USE - GRID) / USE) and near(s["used_share"], (PV - FEED) / PV)
     assert near(sum(r[3] * (r[1] - r[0]) / 3_600_000 for r in y["curve"]), USE * k)  # curve and sums agree
     assert near(y["saving"]["eur"], (USE - GRID) * k * 0.25 + FEED * k * 0.08) and y["saving"]["price"] == [0.25, 0.25]
+    whole_day(y, 288)
     assert y["battery"]["max"] == 64 and "forecast" not in y
     t = get(c, "/api/day?day=today")
     assert t["date"] == "2025-06-16" and t["curve"][-1][1] <= t["now"] and t["asof"] == t["curve"][-1][1]
@@ -156,6 +177,7 @@ def test_day(c):
     try:
         y = get(c, "/api/day?day=yesterday")
         assert y["step"] == "hour" and len(y["curve"]) == 24 and near(y["sums"]["pv"], PV * k)
+        whole_day(y, 24)
     finally:
         fake_ha.FIVE_MINUTES_SINCE.clear()
 
@@ -166,6 +188,7 @@ def test_clock_change(c):
         pin(now)
         y = get(c, "/api/day?day=yesterday")
         assert y["date"] == day and (y["end"] - y["start"]) == hours * 3_600_000 and len(y["curve"]) == hours * 12
+        whole_day(y, hours * 12)
         noon = next(ms for ms, h in y["ticks"] if h == 12)
         assert datetime.fromtimestamp(noon / 1000, TZ).hour == 12 and [h for _, h in y["ticks"]] == [0, 6, 12, 18, 24]
         assert y["ticks"][-1][0] == y["end"]
@@ -255,6 +278,11 @@ def test_missing_meters(c):
     assert t["sums"]["charged"] is None and t["sums"]["consumption"] is None and near(t["sums"]["used_share"], 0.5)
     h = get(c, "/api/history?range=all")
     assert h["missing_meters"] == ["Akku laden"] and h["items"][-1]["date"] == "2025-11-01" and h["readings_until"] == "2025-11"
+    # no state of charge: none is shown, the sums stay
+    layout(c, devices=[grid, dict(battery, soc_entity=None)])
+    for which in ("yesterday", "today"):
+        t = get(c, f"/api/day?day={which}")
+        assert t["battery"] is None and t["battery_expected"] and t["sums"]["consumption"] > 0
     # without a battery its two flows are 0 and nothing is missing
     layout(c, devices=[grid])
     t = get(c, "/api/day?day=today")
@@ -287,6 +315,7 @@ def test_history(c):
     assert (back["start"], back["end"], back["next"]) == ("2026-06-02", "2026-06-08", "2026-06-15") and near(back["sums"]["pv"], 7 * PV)
     # the running month: days still to come are neither 0 nor missing
     h = get(c, "/api/history")
+    assert h["tz"] == "Europe/Berlin" == get(c, "/api/day")["tz"] and h["asof"] == datetime(2026, 6, 15, 18, tzinfo=TZ).timestamp() * 1000
     assert h["running"] and h["next"] is None and len(h["items"]) == 30 and h["gaps"] == []
     assert [i["future"] for i in h["items"]] == [False] * 15 + [True] * 15 and "pv" not in h["items"][20]
     h = get(c, "/api/history?range=month&at=2030-01-01")  # never beyond today
